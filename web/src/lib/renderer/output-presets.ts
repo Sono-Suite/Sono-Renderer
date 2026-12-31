@@ -9,7 +9,7 @@ export const outputSizes = [
   { name: '4K', width: 3840, height: 2160 },
   { name: 'Vertical 720p', width: 720, height: 1280 },
   { name: 'Vertical 1080p', width: 1080, height: 1920 },
-  { name: 'Square 1080', width: 1080, height: 1080 }
+  { name: 'Square 1080p', width: 1080, height: 1080 }
 ] as const;
 
 export const outputFrameRates = [24, 30, 60, 120] as const;

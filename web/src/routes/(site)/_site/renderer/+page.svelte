@@ -22,7 +22,6 @@
     MAX_PLAYBACK_SPEED,
     MIN_PLAYBACK_SPEED,
     PLAYBACK_SPEED_PRESETS,
-    exportPresets,
     type AudioSpeedMode,
     type ExportSettings,
     type ExportTelemetry,
@@ -37,7 +36,7 @@
   import { blockingChecks, buildPreflight, buildRenderSummary, canStartRender, type QuickRenderInput } from '$lib/renderer/components/quick-render-preflight';
   import { checkFrameNumber, checkPlaybackSpeed } from '$lib/renderer/components/playback-input-checks';
   import { watermarkMasterEnabled, watermarkModeFromSwitches, watermarkModeSwitches, watermarkModeLabel, type WatermarkModeId, watermarkRuntimeConfigJson, watermarkSwitchesFromSavedPrefs, watermarkFontSizeFromSavedPrefs, WATERMARK_SIZE_REVISION, watermarkRuntimeError, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from '$lib/renderer/components/watermark-runtime';
-  import { defaultExportContainer, savedExportContainer } from '$lib/renderer/export-defaults';
+  import { defaultExportContainer, CONTAINER_REVISION, savedExportContainer } from '$lib/renderer/export-defaults';
   import QuickRenderPanel from '$lib/renderer/components/QuickRenderPanel.svelte';
   import RangeField from '$lib/components/RangeField.svelte';
   import LoadingStatus from '$lib/components/LoadingStatus.svelte';
@@ -51,7 +50,11 @@
   } from '$lib/renderer/resource-archive';
   import { PJSEKAI_BACKGROUND_DEFAULT_VERSION, PJSEKAI_JACKET_ACCEPT, pjsekaiBackgroundAllowed, pjsekaiBackgroundKey, type PjsekaiBackgroundVersion } from '$lib/renderer/pjsekai-background';
 
-  type LoadedFiles = { engine: File; level: File; resources: File; resourceKey: string; pjsekai: string };
+  /**
+   * What the preview renderer holds right now. An entry is dropped before its load starts and
+   * set when it succeeds, so choosing a file reloads only what differs and a failure reloads it.
+   */
+  type WorkerFiles = { engine?: File; level?: File; resources?: { file: File; choices: string; pjsekai: string }; optionsSaved?: boolean };
   type EngineOption = {
     type?: string;
     name?: string;
@@ -287,6 +290,19 @@
   let audioDurationSeconds = $state<number | null>(null);
   let frameGeneration = 0;
   let frameIndex = $state(0);
+  // Preview player: where the scrubber is being dragged to, and volume for the preview only (not the export).
+  let scrubFrame = $state<number | null>(null);
+  let scrubPending: number | null = null;
+  let scrubDraining = false;
+  let scrubHeld = false;
+  let scrubResume = $state(false);
+  let previewVolume = $state(1);
+  let previewMuted = $state(false);
+  let previewMaster: GainNode | undefined;
+  let controlsActive = $state(false);
+  let controlsTimer: number | undefined;
+  let customSize = $state(false);
+  let customRate = $state(false);
   let fps = $state(defaultSettingValue<number>('fps'));
   let playbackSpeed = $state(DEFAULT_PLAYBACK_SPEED);
   let audioSpeedMode = $state<AudioSpeedMode>('preserve-pitch');
@@ -318,6 +334,9 @@
   let sfxVolume = $state(defaultSettingValue<number>('sfxVolume'));
   let width = $state(defaultSettingValue<number>('width'));
   let height = $state(defaultSettingValue<number>('height'));
+  const sizeChoice = $derived(customSize ? 'custom' : (outputSizes.find((size) => size.width === width && size.height === height)?.name ?? 'custom'));
+  const showControls = $derived(!playing || controlsActive);
+  const rateChoice = $derived(!customRate && outputFrameRates.some((rate) => rate === fps) ? String(fps) : 'custom');
   let bgmOffset = $state(0);
   let engineOptions = $state<EngineOption[]>([]);
   let optionValues = $state<number[]>([]);
@@ -325,10 +344,18 @@
   const noteSpeedIndex = $derived(engineOptions.findIndex(isNoteSpeedOption));
   let engineOptionsLoading = $state(false);
   let configuredEngineFile = $state<File | null>(null);
+  const playerReady = $derived(!engineOptionsLoading && Boolean(engineFile && levelFile && (resourcesFile ?? bundledDefaultsFile)));
   let resourcesInput = $state<HTMLInputElement | null>(null);
   let presentationInput = $state<HTMLInputElement | null>(null);
   let summary = $state<RendererSummary | null>(null);
-  let loadedFiles: LoadedFiles | null = null;
+  let held: WorkerFiles = {};
+  /** Every engine load goes through here: a new engine drops everything that was built for the old one. */
+  async function holdEngine(file: File): Promise<void> {
+    if (held.engine === file) return;
+    held = {};
+    await worker().loadEngine(file);
+    held.engine = file;
+  }
   let playbackRun = 0;
   let restartPlayback = false;
   let cancelExport = false;
@@ -463,6 +490,7 @@
           animateScore,
           exportContainer,
           exportContainerChosen,
+          exportContainerRevision: CONTAINER_REVISION,
           exportCodec,
           exportBitrate: Number(exportBitrate),
           exportAudio,
@@ -607,7 +635,6 @@
       resourcesFile = file;
       void readArchiveChoices();
     }
-    loadedFiles = null;
     previewFrameShown = false;
     error = '';
     warning = '';
@@ -635,6 +662,7 @@
       const assets = await loading.run('bundled', 'Loading bundled Next SEKAI…', async () => {
         const loaded = await loadBundledNseAssets(base);
         await renderer.loadNextSekaiSkin(loaded.skinFile);
+        held.resources = undefined;
         return loaded;
       });
       bundledSkinFile = assets.skinFile;
@@ -673,7 +701,7 @@
     try {
       await client.ready;
       if (selectionGeneration !== engineSelectionGeneration) return;
-      await inTurn(() => loading.run('engine', 'Loading engine…', () => worker().loadEngine(file)));
+      await inTurn(() => loading.run('engine', 'Loading engine…', () => holdEngine(file)));
       const options = parseEngineOptions(await client.engineConfiguration());
       if (selectionGeneration !== engineSelectionGeneration || engineFile !== file) return;
       engineOptions = options;
@@ -681,6 +709,7 @@
       configuredEngineFile = file;
       await refreshResourceSelection();
       await saveOptionValues();
+      if (held.engine === file) held.optionsSaved = true;
     } catch (reason) {
       if (selectionGeneration === engineSelectionGeneration && engineFile === file) {
         engineOptions = [];
@@ -760,7 +789,7 @@
             }
           }
         : null;
-      loadedFiles = null;
+      held.resources = undefined;
       updateStatus = `Updated and verified Next SEKAI Skin v${updated.version} (stored offline in browser cache).`;
     } catch (reason) {
       updateStatus = `Skin update failed (${messageOf(reason)}). Pre-bundled skin remains active.`;
@@ -779,7 +808,7 @@
         await loadBundledNse(engineSelectionGeneration);
       });
       updateCheck = null;
-      loadedFiles = null;
+      held.resources = undefined;
       updateStatus = `Reset to pre-bundled Next SEKAI Skin${bundledSkinVersion ? ` v${bundledSkinVersion}` : ''}.`;
     } catch (reason) {
       updateStatus = `Could not reset skin override (${messageOf(reason)}).`;
@@ -813,7 +842,6 @@
     engineOptionsLoading = false;
     engineLoadError = '';
     void loadSelectedEngineOptions(bundledEngineFile, engineSelectionGeneration);
-    loadedFiles = null;
     error = '';
     summary = null;
   }
@@ -977,7 +1005,6 @@
     resourcesFile = null;
     if (resourcesInput) resourcesInput.value = '';
     void readArchiveChoices();
-    loadedFiles = null;
     summary = null;
     error = '';
   }
@@ -1298,40 +1325,43 @@
     stillChosen();
     const resourceKey = resourceSelectionKey(resourceSelection);
     const pjsekaiKey = pjsekaiBackgroundKey(activePjsekaiJacket, pjsekaiBackgroundVersion);
-    const engineChanged = loadedFiles?.engine !== engine;
-    const levelChanged = engineChanged || loadedFiles?.level !== level;
-    const resourcesChanged = engineChanged || loadedFiles?.resources !== activeResources || loadedFiles?.resourceKey !== resourceKey || loadedFiles?.pjsekai !== pjsekaiKey;
+    const engineChanged = held.engine !== engine;
+    const levelChanged = engineChanged || held.level !== level;
+    const resourcesChanged = engineChanged || held.resources?.file !== activeResources || held.resources?.choices !== resourceKey || held.resources?.pjsekai !== pjsekaiKey;
 
-    if (engineChanged || levelChanged || resourcesChanged) {
+    if (engineChanged || levelChanged || resourcesChanged || !held.optionsSaved) {
       status = 'Loading selected files into the local renderer...';
-      if (engineChanged && configuredEngineFile !== engine) {
+      if (engineChanged) {
         previewStep('Loading engine…');
         const endEngine = loading.begin('engine', 'Loading engine…');
         try {
-          await client.loadEngine(engine);
+          await holdEngine(engine);
         } finally {
           endEngine();
         }
         stillChosen();
-        if (configuredEngineFile !== engine) {
-          const options = parseEngineOptions(await client.engineConfiguration());
-          stillChosen();
-          engineOptions = options;
-          optionValues = options.map((option) => option.def);
-          configuredEngineFile = engine;
-        }
+      }
+      if (configuredEngineFile !== engine) {
+        const options = parseEngineOptions(await client.engineConfiguration());
+        stillChosen();
+        engineOptions = options;
+        optionValues = options.map((option) => option.def);
+        configuredEngineFile = engine;
       }
       if (levelChanged) {
         previewStep('Loading level…');
         const endLevel = loading.begin('level', 'Loading level…');
+        held.level = undefined;
         try {
           await client.loadLevel(level);
         } catch (reason) {
-          // Name the file as the cause; loadedFiles stays on the previous level so the next attempt retries.
+          // Name the file as the cause; the level stays unheld, so the next attempt retries.
           throw new Error(`The level file "${level.name}" is not valid LevelData: ${messageOf(reason)}`);
         } finally {
           endLevel();
         }
+        held.level = level;
+        bgmOffset = await client.bgmOffsetSeconds();
       }
       stillChosen();
       if (resourcesChanged) {
@@ -1341,22 +1371,20 @@
         if (problems.length > 0) throw new Error(problems.join(' '));
         effectClips = new EffectClipCache();
         const endResources = loading.begin('resources', activePjsekaiJacket ? 'Loading resources and background image…' : 'Loading resources…');
+        held.resources = undefined;
         try {
           await client.loadResources(activeResources, '', resourceSelectionSnapshot(), bundledNextSekai());
           if (activePjsekaiJacket) await client.setPjsekaiBackground(activePjsekaiJacket, pjsekaiBackgroundVersion);
         } finally {
           endResources();
         }
+        held.resources = { file: activeResources, choices: resourceSelectionKey(resourceSelection), pjsekai: pjsekaiKey };
       }
       stillChosen();
-      if (engineChanged) {
+      if (!held.optionsSaved) {
         await saveOptionValues();
+        held.optionsSaved = true;
       }
-      if (levelChanged) {
-        bgmOffset = await client.bgmOffsetSeconds();
-      }
-      stillChosen();
-      loadedFiles = { engine, level, resources: activeResources, resourceKey: resourceSelectionKey(resourceSelection), pjsekai: pjsekaiKey };
       if (resourcesChanged) await warmEffectClips();
     }
     let activePresentation = presentationFile;
@@ -1642,6 +1670,71 @@
     await renderFrame();
   }
 
+  function clockText(frames: number): string {
+    const seconds = Math.max(0, Math.floor(frames / Math.max(1, Number(fps) || 60)));
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+
+  /** Move the preview to a frame, also while playing: playback resumes from there on release. */
+  function scrubTo(frame: number) {
+    scrubHeld = true;
+    summary = null;
+    scrubFrame = scrubPending = validFrame(frame);
+    if (playing) {
+      scrubResume = true;
+      pausePreview();
+    }
+    void drainScrub();
+  }
+
+  function scrubEnd() {
+    scrubHeld = false;
+    void drainScrub();
+  }
+
+  /** Render the newest scrub position only; positions passed over while a frame renders are skipped. */
+  async function drainScrub() {
+    if (scrubDraining) return;
+    scrubDraining = true;
+    try {
+      while (scrubPending !== null) {
+        while (busy) await nextAnimationFrame();
+        const target: number = scrubPending;
+        scrubPending = null;
+        frameIndex = target;
+        await renderFrame();
+      }
+    } finally {
+      scrubDraining = false;
+    }
+    if (scrubHeld) return;
+    const resume = scrubResume;
+    scrubResume = false;
+    scrubFrame = null;
+    if (resume) void togglePlayback();
+  }
+
+  function seekBy(seconds: number) {
+    scrubTo(Math.min(seekMax, Math.max(0, (scrubFrame ?? frameIndex) + Math.round(seconds * fps))));
+    scrubEnd();
+  }
+
+  function applyPreviewVolume() {
+    if (previewMaster) previewMaster.gain.value = previewMuted ? 0 : previewVolume;
+  }
+
+  function toggleMute() {
+    previewMuted = !previewMuted;
+    applyPreviewVolume();
+  }
+
+  /** Show the player controls, and hide them again once the pointer rests. */
+  function wakeControls() {
+    controlsActive = true;
+    window.clearTimeout(controlsTimer);
+    controlsTimer = window.setTimeout(() => (controlsActive = false), 2500);
+  }
+
   function changePlaybackSpeed() {
     if (!playing) return;
     const newRate = Number(playbackSpeed);
@@ -1684,6 +1777,11 @@
   }
 
   async function togglePlayback() {
+    // A seek is still rendering: remember the press and apply it when the frame is there.
+    if (!playing && scrubFrame !== null) {
+      scrubResume = !scrubResume;
+      return;
+    }
     if (!playing && stagesActive) {
       // BGM and effect audio are not shifted into the stage timeline in preview, so playback is held back.
       status = 'Playback is paused while an intro or results stage is enabled. Scrub the timeline instead.';
@@ -1718,6 +1816,9 @@
       // Unlock audio in the click handler before asynchronous local file reads.
       audioContext = new AudioContext();
       liveAudioContext = audioContext;
+      previewMaster = audioContext.createGain();
+      previewMaster.connect(audioContext.destination);
+      applyPreviewVolume();
       contextStart = audioContext.resume();
     }
     try {
@@ -1735,7 +1836,7 @@
         });
       }
       if (audioContext && client && effectBindings.some((binding) => binding.available)) {
-        effectPlayer = await WatchEffectPlayer.create(client, audioContext, audioContext.destination, (message) => {
+        effectPlayer = await WatchEffectPlayer.create(client, audioContext, previewMaster ?? audioContext.destination, (message) => {
           error = message;
         }, sfxVolume, effectClips);
         activeEffectPlayer = effectPlayer;
@@ -1744,6 +1845,7 @@
           await effectPlayer.preload();
         }
       }
+      if (audioDurationSeconds && frameIndex >= chartFrameCount - Math.max(1, Math.round(fps))) frameIndex = 0;
       const startFrame = validFrame(frameIndex);
       const startChartTime = startFrame / fps;
       let bgmBuffer: AudioBuffer | undefined;
@@ -1774,7 +1876,7 @@
         const audible = startRate >= previewAudioRateRange.min && startRate <= previewAudioRateRange.max;
         bgmGain = audioContext.createGain();
         bgmGain.gain.value = audible ? bgmVolume : 0;
-        bgmGain.connect(audioContext.destination);
+        bgmGain.connect(previewMaster ?? audioContext.destination);
         bgmSource = audioContext.createBufferSource();
         bgmSource.buffer = bgmBuffer;
         const rateApplied = audible && trySetPlaybackRate(bgmSource, startRate);
@@ -1797,7 +1899,7 @@
       wallClockAnchor = { perfTime: performance.now(), chartTime: startChartTime, rate: startRate };
       let lastPresentPerf = performance.now();
 
-      while (playing && playbackRun === run && frameIndex < 1_000_000) {
+      while (playing && playbackRun === run && frameIndex < (audioDurationSeconds ? chartFrameCount : 1_000_000)) {
         await waitNextPreviewTick(lastPresentPerf);
         if (!playing || playbackRun !== run) break;
 
@@ -1819,6 +1921,7 @@
           }
         }
       }
+      if (playing && playbackRun === run) status = 'Playback finished.';
       void initialRate;
     } catch (reason) {
       if (!playing) status = 'Playback paused.';
@@ -1832,6 +1935,7 @@
       activeBgmGain = undefined;
       activeBgmSource = undefined;
       liveAudioContext = undefined;
+      previewMaster = undefined;
       try { bgmSource?.stop(); } catch { /* already ended */ }
       effectPlayer?.stop();
       if (audioContext && audioContext.state !== 'closed') {
@@ -1852,14 +1956,6 @@
   }
 
   function cancelWork() { pausePreview(); cancelExport = true; if (exportManager.state.running) exportManager.cancel(); }
-
-  function applyExportPreset(event: Event) {
-    const name = (event.currentTarget as HTMLSelectElement).value as keyof typeof exportPresets;
-    const preset = exportPresets[name]; if (!preset) return;
-    exportContainerChosen = true;
-    exportContainer = preset.container; exportCodec = preset.videoCodec; exportBitrate = preset.bitrate; exportAudioBitrate = preset.audioBitrate;
-    exportPipeline = 'direct';
-  }
 
   async function exportVideo() {
     if (engineOptionsLoading) return;
@@ -1908,7 +2004,9 @@
         watermarkConfig: $state.snapshot(watermarkSettings),
         chartPresentationJson: stageSettingsJson
       };
-      const result = await exportManager.start(exportFiles, exportSettings, base, fileHandle);
+      // The export runs on the preview's renderer, so what the preview has not loaded yet is loaded here.
+      await ensureFilesLoaded();
+      const result = await exportManager.start(exportFiles, exportSettings, base, fileHandle, client);
       if (!fileHandle) downloadBlob(result.blob, deriveDownloadFilename(result.extension));
       exportManager.markDelivered(fileHandle ? 'Selected file finalized' : 'Browser download requested', result.blob.size);
       status = `Saved offline ${result.extension === 'webm' ? 'WebM' : 'MP4'}: ${result.frames} frames, ${result.duration.toFixed(3)} seconds, ${result.codec}${result.audio ? ' + audio' : ''}.`;
@@ -2168,7 +2266,9 @@
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const target = event.target as HTMLElement | null;
     const tag = target?.tagName ?? '';
-    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+    const onScrubber = Boolean(target?.hasAttribute('data-player-scrubber'));
+    if ((tag === 'INPUT' && !onScrubber) || tag === 'SELECT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key === 'Escape' && error) {
       error = '';
       return;
@@ -2178,24 +2278,27 @@
       if (!ready || (busy && !playing)) return;
       event.preventDefault();
       void togglePlayback();
-    } else if (event.key === 'ArrowLeft') {
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      if (!ready || exporting) return;
+      event.preventDefault();
+      seekBy(event.key === 'ArrowLeft' ? -5 : 5);
+    } else if (event.key === ',' || event.key === '.') {
       if (!ready || busy) return;
       event.preventDefault();
-      void stepFrame(-1);
-    } else if (event.key === 'ArrowRight') {
-      if (!ready || busy) return;
-      event.preventDefault();
-      void stepFrame(1);
+      void stepFrame(event.key === ',' ? -1 : 1);
     } else if (event.key === 'Home') {
       if (!ready || (busy && !playing)) return;
       event.preventDefault();
       void restartFromBeginning();
     } else if (event.key === 'End') {
-      if (!ready || busy) return;
+      if (!ready || exporting) return;
       event.preventDefault();
-      frameIndex = seekMax;
-      void seekToFrame();
-    } else if ((event.key === 'f' || event.key === 'F') && tag !== 'BUTTON') {
+      scrubTo(seekMax);
+      scrubEnd();
+    } else if (event.key === 'm' || event.key === 'M') {
+      event.preventDefault();
+      toggleMute();
+    } else if (event.key === 'f' || event.key === 'F') {
       event.preventDefault();
       void toggleFullscreen();
     }
@@ -2249,11 +2352,23 @@
       <div class="flex min-w-0 flex-col gap-3">
         <section class="flex min-w-0 flex-col gap-3" aria-label="Preview" data-preview-section>
         <h2 class="m-0 text-xs font-bold uppercase tracking-wider text-cyan-800 dark:text-cyan-300">Preview</h2>
-        <div bind:this={previewContainer} class="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-slate-800/80 bg-slate-950 shadow-inner">
+        <div bind:this={previewContainer} role="group" aria-label="Preview player" onpointermove={wakeControls} onpointerdown={wakeControls} class="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-slate-800/80 bg-slate-950 shadow-inner" class:cursor-none={!showControls}>
           <canvas class="max-h-full max-w-full object-contain" class:block={usingDirectPreview} class:hidden={!usingDirectPreview} bind:this={previewCanvas} width="960" height="540" aria-label="Direct WebGPU preview frame"></canvas>
           <canvas class="max-h-full max-w-full object-contain" class:block={!usingDirectPreview} class:hidden={usingDirectPreview} bind:this={canvas} width="960" height="540" aria-label="Rendered chart frame"></canvas>
+          <button type="button" class="absolute inset-0 cursor-[inherit]" tabindex="-1" aria-label="Play or pause preview" onclick={togglePlayback} ondblclick={toggleFullscreen} disabled={!playerReady || (busy && !playing && scrubFrame === null)}></button>
+          <div class="absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-gradient-to-t from-black/85 to-transparent px-3 pb-2 pt-6 text-white transition-opacity focus-within:opacity-100" class:opacity-0={!showControls} data-player-controls>
+            <input type="range" class="h-4 w-full cursor-pointer accent-cyan-400 disabled:cursor-default" min="0" max={seekMax} step="1" value={scrubFrame ?? frameIndex} oninput={(event) => scrubTo(Number(event.currentTarget.value))} onchange={scrubEnd} aria-label="Seek to frame" aria-valuetext={clockText(scrubFrame ?? frameIndex)} disabled={!playerReady || exporting} data-player-scrubber />
+            <div class="flex items-center gap-2 text-xs font-semibold">
+              <button class="min-h-9 min-w-16 rounded-md bg-white/15 px-3 font-bold hover:bg-white/25 disabled:opacity-50" onclick={togglePlayback} disabled={engineOptionsLoading || (busy && !playing && scrubFrame === null) || !engineFile || !levelFile || !effectiveResourcesFile()}>
+                {playing || scrubResume ? 'Pause' : 'Play'}
+              </button>
+              <span class="tabular-nums">{clockText(scrubFrame ?? frameIndex)} / {clockText(seekMax)}</span>
+              <button type="button" class="ml-auto min-h-9 rounded-md bg-white/15 px-3 hover:bg-white/25" onclick={toggleMute} aria-pressed={previewMuted}>{previewMuted ? 'Unmute' : 'Mute'}</button>
+              <input type="range" class="hidden w-24 accent-cyan-400 sm:block" min="0" max="1" step="0.01" bind:value={previewVolume} oninput={() => { previewMuted = false; applyPreviewVolume(); }} aria-label="Preview volume" data-player-volume />
+              <button type="button" class="min-h-9 rounded-md bg-white/15 px-3 hover:bg-white/25" onclick={toggleFullscreen} aria-label="Toggle fullscreen preview">{isFullscreen ? 'Exit' : 'Fullscreen'}</button>
+            </div>
+          </div>
         </div>
-        <RangeField class="w-full" label="Frame" min={0} max={seekMax} step={1} bind:value={frameIndex} oninput={() => (summary = null)} onchange={seekToFrame} aria-label="Seek to frame" disabled={busy} />
         <div class="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-900/50">
           <button class="min-h-11 rounded-lg border border-cyan-900 px-3 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={restartFromBeginning} disabled={engineOptionsLoading || (busy && !playing) || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Restart from frame 0">Restart</button>
           <button class="min-h-11 rounded-lg border border-cyan-900 px-3 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(-1)} disabled={engineOptionsLoading || busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step backward one frame">−1</button>
@@ -2262,9 +2377,6 @@
           </button>
           <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={downloadPreviewImage} disabled={!previewFrameShown || engineOptionsLoading || (busy && !playing) || imageSaving} data-download-image>
             {imageSaving ? 'Saving image…' : 'Download image'}
-          </button>
-          <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={togglePlayback} disabled={engineOptionsLoading || (busy && !playing) || !engineFile || !levelFile || !effectiveResourcesFile()}>
-            {playing ? 'Pause' : 'Play'}
           </button>
           <button class="min-h-11 rounded-lg border border-cyan-900 px-3 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(1)} disabled={engineOptionsLoading || busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step forward one frame">+1</button>
           <button class="min-h-11 rounded-lg border border-cyan-900 px-3 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => { frameIndex = seekMax; void seekToFrame(); }} disabled={engineOptionsLoading || busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Jump to end">End</button>
@@ -2278,9 +2390,6 @@
               <option value="uncapped">Uncapped</option>
             </select>
           </label>
-          <button class="min-h-11 rounded-lg border border-slate-400 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:border-slate-600 dark:text-slate-100" onclick={toggleFullscreen} aria-label="Toggle fullscreen preview">
-            {isFullscreen ? 'Exit' : 'Fullscreen'}
-          </button>
         </div>
         <!-- Its own line with a fixed height: a status appearing moves neither the buttons nor what follows. -->
         <div class="-mt-2 min-h-5">
@@ -2362,7 +2471,7 @@
               Inactive: {summary.unsupported.map((feature) => feature === 'web_gpu' ? 'GPU rasterization (CPU used)' : feature === 'runtime_ui_composition' ? 'Presentation HUD' : feature).join(' · ')}
             </p>
           {/if}
-          <p class="m-0 text-[11px] text-slate-400 dark:text-slate-500">Shortcuts: Space play/pause · ←/→ ±1 frame · Home/End jump · F fullscreen · Esc dismiss error</p>
+          <p class="m-0 text-[11px] text-slate-400 dark:text-slate-500">Shortcuts: Space play/pause · ←/→ 5 seconds · , . one frame · Home/End jump · M mute · F fullscreen · Esc dismiss error</p>
         </div>
       </div>
       <!-- Right: grouped settings. Everyday use needs sections 1 and 2; 3 and 4 hold looks and expert controls. -->
@@ -2446,41 +2555,46 @@
               <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Output preset">
                 <span class="w-full text-xs font-semibold">Preset</span>
                 {#each outputPresets as preset (preset.name)}
-                  <button type="button" class={chipClass} aria-pressed={width === preset.width && height === preset.height && fps === preset.fps && exportBitrate === preset.bitrate} onclick={() => { width = preset.width; height = preset.height; fps = preset.fps; exportBitrate = preset.bitrate; summary = null; persistRenderSettings(); }} disabled={busy}>{preset.name}</button>
-                {/each}
-              </div>
-              <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Output resolution">
-                <span class="w-full text-xs font-semibold">Resolution</span>
-                {#each outputSizes as size (size.name)}
-                  <button type="button" class={chipClass} title={`${size.width}×${size.height}`} aria-pressed={width === size.width && height === size.height} onclick={() => { width = size.width; height = size.height; summary = null; persistRenderSettings(); }} disabled={busy}>{size.name}</button>
-                {/each}
-              </div>
-              <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Output frame rate">
-                <span class="w-full text-xs font-semibold">Frame rate</span>
-                {#each outputFrameRates as rate (rate)}
-                  <button type="button" class={chipClass} aria-pressed={fps === rate} onclick={() => { fps = rate; summary = null; persistRenderSettings(); }} disabled={busy}>{rate} FPS</button>
+                  <button type="button" class={chipClass} aria-pressed={width === preset.width && height === preset.height && fps === preset.fps && exportBitrate === preset.bitrate} onclick={() => { customSize = false; customRate = false; width = preset.width; height = preset.height; fps = preset.fps; exportBitrate = preset.bitrate; summary = null; persistRenderSettings(); }} disabled={busy}>{preset.name} · {Math.min(preset.width, preset.height)}p{preset.fps}</button>
                 {/each}
               </div>
             </div>
-            <div class="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <label class="grid min-w-0 gap-1 text-xs font-semibold">
-            <span>Custom frame rate</span>
-            <input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2.5 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-950" type="number" min="1" max="240" step="1" bind:value={fps} onchange={persistRenderSettings} disabled={busy} />
-          </label>
-          <div class="grid min-w-0 grid-cols-2 gap-1.5">
-            <label class="grid min-w-0 gap-1 text-xs font-semibold">
-              <span>Custom width</span>
-              <input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2 text-sm dark:border-slate-600 dark:bg-slate-950" type="number" min="1" max="4096" step="1" bind:value={width} onchange={persistRenderSettings} disabled={busy} />
-            </label>
-            <label class="grid min-w-0 gap-1 text-xs font-semibold">
-              <span>Custom height</span>
-              <input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2 text-sm dark:border-slate-600 dark:bg-slate-950" type="number" min="1" max="4096" step="1" bind:value={height} onchange={persistRenderSettings} disabled={busy} />
-            </label>
-          </div>
+            <div class="grid min-w-0 gap-3 sm:grid-cols-2">
+              <label class="grid min-w-0 gap-1 text-xs font-semibold">
+                <span>Resolution</span>
+                <select class="min-h-10 rounded-lg border border-slate-400 bg-white px-2 text-sm dark:border-slate-600 dark:bg-slate-950" value={sizeChoice} onchange={(event) => { const size = outputSizes.find((item) => item.name === event.currentTarget.value); customSize = !size; if (size) { width = size.width; height = size.height; summary = null; persistRenderSettings(); } }} disabled={busy}>
+                  {#each outputSizes as size (size.name)}<option value={size.name}>{size.name} ({size.width}×{size.height})</option>{/each}
+                  <option value="custom">Custom…</option>
+                </select>
+              </label>
+              <label class="grid min-w-0 gap-1 text-xs font-semibold">
+                <span>Frame rate</span>
+                <select class="min-h-10 rounded-lg border border-slate-400 bg-white px-2 text-sm dark:border-slate-600 dark:bg-slate-950" value={rateChoice} onchange={(event) => { const rate = Number(event.currentTarget.value); customRate = !rate; if (rate) { fps = rate; summary = null; persistRenderSettings(); } }} disabled={busy}>
+                  {#each outputFrameRates as rate (rate)}<option value={String(rate)}>{rate} FPS</option>{/each}
+                  <option value="custom">Custom…</option>
+                </select>
+              </label>
+              {#if sizeChoice === 'custom'}
+                <div class="grid min-w-0 grid-cols-2 gap-1.5">
+                  <label class="grid min-w-0 gap-1 text-xs font-semibold">
+                    <span>Custom width</span>
+                    <input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2 text-sm dark:border-slate-600 dark:bg-slate-950" type="number" min="1" max="4096" step="1" bind:value={width} onchange={() => { customSize = true; persistRenderSettings(); }} disabled={busy} />
+                  </label>
+                  <label class="grid min-w-0 gap-1 text-xs font-semibold">
+                    <span>Custom height</span>
+                    <input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2 text-sm dark:border-slate-600 dark:bg-slate-950" type="number" min="1" max="4096" step="1" bind:value={height} onchange={() => { customSize = true; persistRenderSettings(); }} disabled={busy} />
+                  </label>
+                </div>
+              {/if}
+              {#if rateChoice === 'custom'}
+                <label class="grid min-w-0 gap-1 text-xs font-semibold">
+                  <span>Custom frame rate</span>
+                  <input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2.5 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-950" type="number" min="1" max="240" step="1" bind:value={fps} onchange={() => { customRate = true; persistRenderSettings(); }} disabled={busy} />
+                </label>
+              {/if}
             </div>
             <div class="export-controls flex flex-wrap items-end gap-3">
               {#if exportMode === 'offline'}
-        <label class="grid gap-2 font-semibold"><span>Format preset</span><select class="rounded-lg border p-3 dark:bg-slate-900" onchange={(event) => { applyExportPreset(event); persistRenderSettings(); }} disabled={busy}><option value="custom">Custom</option><option value="compatibility">MP4 – compatibility</option><option value="browser">WebM – browser-native</option><option value="archive">High-quality archive</option><option value="youtube">YouTube upload</option></select></label>
         <label class="grid gap-2 font-semibold"><span>Container</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportContainer} onchange={() => { exportContainerChosen = true; exportCodec = exportContainer === 'mp4' ? 'avc' : 'vp9'; exportPipeline = 'direct'; persistRenderSettings(); }} disabled={busy}><option value="webm">WebM</option><option value="mp4">MP4</option></select></label>
         <label class="grid w-40 gap-2 font-semibold"><span>Video bitrate</span><select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={exportBitrate} onchange={persistRenderSettings} disabled={busy}><option value={2000000}>2 Mbps</option><option value={6000000}>6 Mbps</option><option value={12000000}>12 Mbps</option><option value={24000000}>24 Mbps</option></select></label>
         <label class="flex items-center gap-2"><input type="checkbox" bind:checked={entireChart} onchange={persistRenderSettings} disabled={busy} />Export Entire Chart</label>

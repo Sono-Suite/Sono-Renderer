@@ -48,10 +48,12 @@ test('the shared field is used for every slider in the renderer page and the des
   const page = read('src/routes/(site)/_site/renderer/+page.svelte');
   const desktop = read('src/lib/components/DesktopRenderer.svelte');
   const field = read('src/lib/components/RangeField.svelte');
-  assert.doesNotMatch(page, /type="range"/, 'page must not contain a bare range input');
+  // The video player's scrubber and volume are player controls, not settings sliders.
+  const settings = page.replace(/<input type="range"[^\n]*data-player-[a-z]+ \/>/g, '');
+  assert.doesNotMatch(settings, /type="range"/, 'page must not contain a bare range input');
   assert.doesNotMatch(desktop, /type="range"/, 'desktop panel must not contain a bare range input');
   assert.match(field, /type="range"/);
-  assert.equal((page.match(/<RangeField/g) ?? []).length, 8);
+  assert.equal((page.match(/<RangeField/g) ?? []).length, 7);
   assert.equal((desktop.match(/<RangeField/g) ?? []).length, 1);
 });
 

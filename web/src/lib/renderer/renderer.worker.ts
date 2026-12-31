@@ -5,6 +5,10 @@ import { MvFrameSource } from './mv-frame-source';
 import { PJSEKAI_BACKGROUND_ASSETS, PJSEKAI_BACKGROUND_V3_ASSETS, pjsekaiBackgroundAssetUrl } from './pjsekai-background';
 
 type RendererWorkerRequest = {
+  /** Where the reply goes when the request came over an attached port instead of from the page. */
+  replyTo?: { postMessage(message: unknown, transfer?: Transferable[]): void };
+  /** For `attach_port`: a second client of this session. */
+  port?: MessagePort;
   id: number;
   type: string;
   basePath?: string;
@@ -149,19 +153,31 @@ let mvBrightness = 100;
 let mvMediaOffsetSeconds = 0;
 let mvFrameActive = false;
 
+const replyTo = (request: RendererWorkerRequest) => request.replyTo ?? scope;
+
 scope.addEventListener('message', (event) => {
   const request = event.data;
+  if (request.type === 'attach_port') {
+    // The export borrows this session, so it does not load everything a second time.
+    const port = request.port!;
+    port.onmessage = (message: MessageEvent<RendererWorkerRequest>) => accept({ ...message.data, replyTo: port });
+    return;
+  }
+  accept(request);
+});
+
+function accept(request: RendererWorkerRequest) {
   if (request.type === 'cancel') { epoch++; preloadGeneration++; return; }
   // Any request ends background loading; the page starts it again when it is idle.
   preloadGeneration++;
   if (request.type === 'preload') {
     schedulePreload(preloadGeneration, { limit: request.frameIndex ?? 0, width: request.width ?? 0, height: request.height ?? 0 });
-    scope.postMessage({ id: request.id, ok: true, result: true });
+    replyTo(request).postMessage({ id: request.id, ok: true, result: true });
     return;
   }
   const requestedEpoch = epoch;
   pending = pending.then(() => handleRequest(request, requestedEpoch));
-});
+}
 
 /** One slice per queue entry, so a request never overlaps a slice and waits for at most one. */
 function schedulePreload(generation: number, request: { limit: number; width: number; height: number }) {
@@ -683,7 +699,7 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
       default:
         throw new Error(`Unknown renderer worker operation: ${request.type}`);
     }
-    scope.postMessage({ id: request.id, ok: true, result }, transfer);
+    replyTo(request).postMessage({ id: request.id, ok: true, result }, transfer);
     pendingBitmap = undefined;
   } catch (error) {
     pendingBitmap?.close();
@@ -692,7 +708,7 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
       if (error instanceof Error && error.message === 'Rendering cancelled.') timeline.resendAudio = true;
       else timeline.lastFrame = undefined;
     }
-    scope.postMessage({
+    replyTo(request).postMessage({
       id: request.id,
       ok: false,
       error: error instanceof Error ? error.message : String(error)
@@ -728,7 +744,7 @@ async function advance(request: RendererWorkerRequest, requestedEpoch: number): 
   return advancePreview(renderer, timeline, { target, fps, width, height }, {
     cancelled: () => requestedEpoch !== epoch,
     yieldAfter: async (frameIndex) => {
-      scope.postMessage({ id: request.id, progress: { frameIndex, target } });
+      replyTo(request).postMessage({ id: request.id, progress: { frameIndex, target } });
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   });

@@ -1,3 +1,4 @@
+import type { RendererWorkerClient } from './client';
 import type { ExportFiles, ExportResult, ExportSettings, ExportTelemetry } from './export-types';
 import { ExportWatchdog, WATCHDOG_CHECK_INTERVAL_MS, describeWatchdogRecord, watchdogBackendFor, type WatchdogRecord, type WatchdogWorkload } from './export-watchdog.ts';
 type State = { running: boolean; telemetry?: ExportTelemetry; result?: ExportResult; error?: string };
@@ -49,7 +50,7 @@ class ExportManager {
   private withWatchdog(telemetry: ExportTelemetry, record: WatchdogRecord | undefined): ExportTelemetry {
     return record ? { ...telemetry, diagnostics: { ...telemetry.diagnostics, watchdog: record } } : telemetry;
   }
-  start(files: ExportFiles, settings: ExportSettings, base: string, fileHandle?: FileSystemFileHandle): Promise<ExportResult> {
+  start(files: ExportFiles, settings: ExportSettings, base: string, fileHandle?: FileSystemFileHandle, preview?: RendererWorkerClient): Promise<ExportResult> {
     if (this.state.running) throw new Error('An export is already running. Return to its progress or cancel it first.');
     const jobStarted = performance.now();
     this.startedAt = performance.now();
@@ -90,12 +91,14 @@ class ExportManager {
     // decodeAudioData is not available in dedicated workers. This offline-only
     // decoder runs on the owning document without creating a playback clock.
     let decoder: OfflineAudioContext | undefined;
+    // The preview's renderer already holds these files; the export borrows it until it ends.
+    let loan: ReturnType<RendererWorkerClient['lend']> | undefined;
     const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', beforeUnload);
     return new Promise<ExportResult>((resolve, reject) => {
       this.reject = reject;
       const finish = () => {
-        clearTimeout(this.graceTimer); clearInterval(monitor); window.removeEventListener('beforeunload', beforeUnload); worker.terminate(); this.worker = undefined; this.reject = undefined; this.cleanup = undefined; this.watch = undefined; decoder = undefined;
+        clearTimeout(this.graceTimer); clearInterval(monitor); window.removeEventListener('beforeunload', beforeUnload); worker.terminate(); loan?.release(); loan = undefined; this.worker = undefined; this.reject = undefined; this.cleanup = undefined; this.watch = undefined; decoder = undefined;
         const name = this.state.telemetry?.temporaryFile;
         if (name && /^sono-export-[0-9a-f-]+\.(webm|f32)$/.test(name)) void (async () => {
           const root = await navigator.storage.getDirectory();
@@ -145,7 +148,10 @@ class ExportManager {
         this.state = { ...this.state, running: false, error: event.message,telemetry:this.state.telemetry?{...this.state.telemetry,phase:'failed',workerStatus:'failed',message:event.message}:undefined }; finish(); reject(new Error(event.message));
       };
       // A job that cannot be posted (an uncloneable value) must end, not stay running forever.
-      try { worker.postMessage({ type: 'start', files, settings, base, fileHandle }); }
+      try {
+        loan = preview?.lend((error) => worker.onerror?.({ message: error.message } as ErrorEvent));
+        worker.postMessage({ type: 'start', files, settings, base, fileHandle, port: loan?.port }, loan ? [loan.port] : []);
+      }
       catch (error) {
         const message = `Export could not start: ${error instanceof Error ? error.message : String(error)}`;
         this.state = { running: false, error: message }; finish(); reject(new Error(message));

@@ -32,7 +32,7 @@ test('RangeField: Reset keeps its space while hidden, so the row does not shift'
 });
 
 test('preview row: loading statuses sit on their own fixed-height line, outside the buttons', () => {
-  assert.match(page, /aria-label="Toggle fullscreen preview">[\s\S]*?<\/button>\s*<\/div>\s*<!--[^>]*-->\s*<div class="-mt-2 min-h-5">\s*<LoadingStatus task=\{\$loading\.preview \?\? \$loading\.render\} \/>\s*<LoadingStatus task=\{\$loading\.image\} \/>/);
+  assert.match(page, /aria-label="Preview presentation FPS mode">[\s\S]*?<\/label>\s*<\/div>\s*<!--[^>]*-->\s*<div class="-mt-2 min-h-5">\s*<LoadingStatus task=\{\$loading\.preview \?\? \$loading\.render\} \/>\s*<LoadingStatus task=\{\$loading\.image\} \/>/);
   assert.doesNotMatch(page, /basis-full' : ''\} task=\{\$loading\.(preview|image)/);
   // Both live regions stay in the DOM (LoadingStatus always renders role="status").
   assert.match(read('src/lib/components/LoadingStatus.svelte'), /role="status" aria-live="polite"/);

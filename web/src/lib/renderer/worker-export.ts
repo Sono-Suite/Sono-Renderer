@@ -28,7 +28,7 @@ function chartStageCounts(settings: ExportSettings): { introFrames: number; resu
     resultsFrames: effectiveResultsFrames(config, settings.fps, settings.entireChart),
   };
 }
-export async function runWorkerExport(files: ExportFiles, settings: WorkerExportSettings, base: string, signal: AbortSignal, decode: Decode, progress: (value: ExportTelemetry) => void, expose: (client: RendererWorkerClient) => void, fileHandle?: FileSystemFileHandle): Promise<ExportResult> {
+export async function runWorkerExport(files: ExportFiles, settings: WorkerExportSettings, base: string, signal: AbortSignal, decode: Decode, progress: (value: ExportTelemetry) => void, expose: (client: RendererWorkerClient) => void, fileHandle?: FileSystemFileHandle, shared?: RendererWorkerClient): Promise<ExportResult> {
   const started = performance.now();
   const stageTimes = createExportStageAccumulator();
   const environment = { userAgent: globalThis.navigator?.userAgent, hardwareConcurrency: globalThis.navigator?.hardwareConcurrency, deviceMemoryGiB: (globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory };
@@ -74,7 +74,8 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     telemetry.phaseTimingsMs[telemetry.phase] = (telemetry.phaseTimingsMs[telemetry.phase] ?? 0) + now - lastTimingAt; lastTimingAt = now;
     if (now - lastProgress > 1000) { progress({ ...telemetry, phaseTimingsMs:{...telemetry.phaseTimingsMs}, diagnostics: { ...telemetry.diagnostics } }); lastProgress = now; }
   }, 1000);
-  const client = new RendererWorkerClient(base);
+  // `shared` is the preview's own session, which already holds `files`.
+  const client = shared ?? new RendererWorkerClient(base);
   client.backend = settings.backend;
   client.diagnostics = settings.compiledFastPath === false;
   expose(client);
@@ -98,12 +99,17 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
   let decodedBytes = 0;
   try {
     await client.ready;
-    if (files.nextSekaiSkin) await client.loadNextSekaiSkin(files.nextSekaiSkin);
-    const activeResources = files.resources ?? files.nextSekaiDefaults;
-    if (!activeResources) throw new Error('No resource archive or bundled Next SEKAI defaults file was provided.');
-    await client.loadEngine(files.engine); await client.loadLevel(files.level); const bundledNextSekai = files.nextSekaiDefaults && files.nextSekaiEngine ? { defaults: files.nextSekaiDefaults, engine: files.nextSekaiEngine } : undefined;
-    await client.loadResources(activeResources, files.skinName ?? '', files.resourceSelection ?? undefined, bundledNextSekai);
-    if (files.pjsekaiBackground) await client.setPjsekaiBackground(files.pjsekaiBackground, files.pjsekaiBackgroundVersion ?? PJSEKAI_BACKGROUND_DEFAULT_VERSION);
+    if (shared) {
+      // The files are already loaded. Start from the same clean playback state as a new session.
+      await client.reset();
+    } else {
+      if (files.nextSekaiSkin) await client.loadNextSekaiSkin(files.nextSekaiSkin);
+      const activeResources = files.resources ?? files.nextSekaiDefaults;
+      if (!activeResources) throw new Error('No resource archive or bundled Next SEKAI defaults file was provided.');
+      await client.loadEngine(files.engine); await client.loadLevel(files.level); const bundledNextSekai = files.nextSekaiDefaults && files.nextSekaiEngine ? { defaults: files.nextSekaiDefaults, engine: files.nextSekaiEngine } : undefined;
+      await client.loadResources(activeResources, files.skinName ?? '', files.resourceSelection ?? undefined, bundledNextSekai);
+      if (files.pjsekaiBackground) await client.setPjsekaiBackground(files.pjsekaiBackground, files.pjsekaiBackgroundVersion ?? PJSEKAI_BACKGROUND_DEFAULT_VERSION);
+    }
     await client.setEngineOptionOverrides(settings.options);
     const watermarkEnabled = settings.watermark ?? true;
     if (watermarkEnabled) {
@@ -124,7 +130,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
         warnings.push('Watermark text and size settings were not applied: this renderer build predates them. Rebuild the renderer WASM, then export again.');
       }
     }
-    if (files.presentation) { await client.loadPresentation(files.presentation); await client.setPresentationOptions(settings.hud, settings.animateScore, settings.presentationDuration, settings.hudRenderMode === 'fast'); }
+    if (files.presentation) { if (!shared) await client.loadPresentation(files.presentation); await client.setPresentationOptions(settings.hud, settings.animateScore, settings.presentationDuration, settings.hudRenderMode === 'fast'); }
     if (settings.chartPresentationJson) await client.setChartPresentationJson(settings.chartPresentationJson);
     if (settings.mvEnabled) {
       const source = files.mv ?? files.mvUrl;

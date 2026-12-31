@@ -81,7 +81,7 @@ test('preview, reload and export all apply the generated background after loadin
   const page = read('src/routes/(site)/_site/renderer/+page.svelte');
   assert.match(page, /await client\.loadResources\(activeResources, '', resourceSelectionSnapshot\(\), bundledNextSekai\(\)\);\s*if \(activePjsekaiJacket\) await client\.setPjsekaiBackground\(activePjsekaiJacket, pjsekaiBackgroundVersion\);/);
   assert.match(page, /pjsekaiBackground: activePjsekaiJacket/);
-  assert.match(page, /loadedFiles\?\.pjsekai !== pjsekaiKey/);
+  assert.match(page, /held\.resources\?\.pjsekai !== pjsekaiKey/);
   const exportSource = read('src/lib/renderer/worker-export.ts');
   assert.match(exportSource, /await client\.loadResources\(activeResources[^\n]*\n\s*if \(files\.pjsekaiBackground\) await client\.setPjsekaiBackground\(files\.pjsekaiBackground(, [^)]*)?\);/);
 });

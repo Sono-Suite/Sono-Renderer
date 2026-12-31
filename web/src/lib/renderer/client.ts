@@ -150,7 +150,11 @@ export class RendererWorkerClient {
   private chartFontSent = false;
   private nextSekaiSkinLoaded = false;
   private nextSekaiDefaultsLoaded: BundledNextSekai | null = null;
-  private readonly worker: Worker;
+  private readonly worker: Worker | MessagePort;
+  /** Set while the export uses this session: requests from here wait until it is handed back. */
+  private lent?: Promise<void>;
+  private lentFailure?: (error: Error) => void;
+  private disposeRequested = false;
   private nextId = 1;
   private readonly pending = new Map<number, PendingRequest>();
   /** Set once the worker reports a fatal error; the worker is then terminated and never reused. */
@@ -165,9 +169,10 @@ export class RendererWorkerClient {
   /** Base path for same-origin assets fetched by the worker (e.g. the generated background). */
   readonly assetBasePath: string;
 
-  constructor(basePath: string) {
+  /** With `port`, this is a second client of a session another client lent with `lend`. */
+  constructor(basePath: string, port?: MessagePort) {
     this.assetBasePath = basePath;
-    this.worker = new Worker(new URL('./renderer.worker.ts', import.meta.url), { type: 'module' });
+    this.worker = port ?? new Worker(new URL('./renderer.worker.ts', import.meta.url), { type: 'module' });
     this.worker.onmessage = (event: MessageEvent<WorkerReply>) => {
       if (event.data.progress) { this.onProgress?.(event.data.progress); return; }
       const request = this.pending.get(event.data.id);
@@ -176,10 +181,37 @@ export class RendererWorkerClient {
       if (event.data.ok) request.resolve(event.data.result);
       else request.reject(new Error(event.data.error ?? 'Renderer worker failed'));
     };
-    this.worker.onerror = (event) => {
+    if (port) {
+      this.ready = Promise.resolve();
+      return;
+    }
+    (this.worker as Worker).onerror = (event) => {
       this.fail(new Error(event.message || 'Renderer worker failed to start'));
     };
     this.ready = this.send('initialize', { basePath }).then(() => undefined);
+  }
+
+  /**
+   * Hand this session to another client, on another thread. Until `release`, requests made here are
+   * held back and `cancelPending` does nothing, so the page cannot disturb an export in progress.
+   */
+  lend(onFailure: (error: Error) => void): { port: MessagePort; release: () => void } {
+    if (this.lent) throw new Error('The renderer is already in use by an export.');
+    if (this.failure) throw this.failure;
+    const channel = new MessageChannel();
+    this.worker.postMessage({ type: 'attach_port', port: channel.port1 }, [channel.port1]);
+    let returned!: () => void;
+    this.lent = new Promise<void>((resolve) => (returned = resolve));
+    this.lentFailure = onFailure;
+    return {
+      port: channel.port2,
+      release: () => {
+        this.lent = undefined;
+        this.lentFailure = undefined;
+        returned();
+        if (this.disposeRequested) this.dispose();
+      }
+    };
   }
 
   async loadEngine(file: File): Promise<void> {
@@ -418,6 +450,7 @@ export class RendererWorkerClient {
   }
 
   cancelPending(): void {
+    if (this.lent) return;
     this.worker.postMessage({ id: 0, type: 'cancel' });
   }
 
@@ -464,8 +497,18 @@ export class RendererWorkerClient {
     return createBrowserRendererAdapter(this, options);
   }
 
+  private stop(): void {
+    if ('terminate' in this.worker) this.worker.terminate();
+    else this.worker.close();
+  }
+
   dispose(): void {
-    this.worker.terminate();
+    // Leaving the page must not end an export that runs on this session; `release` disposes it.
+    if (this.lent) {
+      this.disposeRequested = true;
+      return;
+    }
+    this.stop();
     const error = new Error('Renderer worker was closed');
     for (const request of this.pending.values()) request.reject(error);
     this.pending.clear();
@@ -480,13 +523,15 @@ export class RendererWorkerClient {
   /** Reject everything in flight and make later requests fail fast instead of waiting on a dead worker. */
   private fail(error: Error): void {
     this.failure ??= error;
-    this.worker.terminate();
+    this.lentFailure?.(error);
+    this.stop();
     for (const request of this.pending.values()) request.reject(error);
     this.pending.clear();
   }
 
   private send(type: string, payload: Record<string, unknown>, transfer: Transferable[] = []): Promise<unknown> {
     if (this.failure) return Promise.reject(this.failure);
+    if (this.lent) return this.lent.then(() => this.send(type, payload, transfer));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });

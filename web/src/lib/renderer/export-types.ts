@@ -90,9 +90,3 @@ export type ExportResult = {
   ffmpeg?: { encoders: string; version: string; elapsedMs: number; videoColorSpace?: VideoColorSpaceInit; arguments?: string[]; processingLog?: string; videoCopied?: boolean };
   deliveryMs?: number;
 };
-export const exportPresets = {
-  compatibility: { container: 'mp4', videoCodec: 'avc', bitrate: 6000000, audioBitrate: 192000 },
-  browser: { container: 'webm', videoCodec: 'vp9', bitrate: 6000000, audioBitrate: 128000 },
-  archive: { container: 'webm', videoCodec: 'vp9', bitrate: 24000000, audioBitrate: 256000 },
-  youtube: { container: 'mp4', videoCodec: 'avc', bitrate: 12000000, audioBitrate: 192000 }
-} as const;

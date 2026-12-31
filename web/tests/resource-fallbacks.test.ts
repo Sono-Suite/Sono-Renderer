@@ -114,7 +114,7 @@ test('the preview and export both pass the choices and the bundled Next SEKAI fi
   assert.match(page, /client\.loadResources\(activeResources, '', resourceSelectionSnapshot\(\), bundledNextSekai\(\)\)/);
   assert.match(page, /resourceSelection: resourceSelectionSnapshot\(\), nextSekaiSkin: bundledSkinFile, nextSekaiDefaults: bundledDefaultsFile, nextSekaiEngine: bundledEngineFile/);
   assert.match(page, /function effectiveResourcesFile\(\): File \| null \{\s*return resourcesFile \?\? bundledDefaultsFile;/);
-  assert.match(page, /resourceKey: resourceSelectionKey\(resourceSelection\)/);
+  assert.match(page, /choices: resourceSelectionKey\(resourceSelection\)/);
   const exportSource = read('src/lib/renderer/worker-export.ts');
   assert.match(exportSource, /const bundledNextSekai = files\.nextSekaiDefaults && files\.nextSekaiEngine \? \{ defaults: files\.nextSekaiDefaults, engine: files\.nextSekaiEngine \} : undefined;/);
   assert.match(exportSource, /client\.loadResources\(activeResources, files\.skinName \?\? '', files\.resourceSelection \?\? undefined, bundledNextSekai\)/);

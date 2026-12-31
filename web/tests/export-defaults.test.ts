@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultExportContainer, savedExportContainer, type EncoderSupportEnvironment } from '../src/lib/renderer/export-defaults.ts';
+import { CONTAINER_REVISION, defaultExportContainer, savedExportContainer, type EncoderSupportEnvironment } from '../src/lib/renderer/export-defaults.ts';
 
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
 const FIREFOX = 'Mozilla/5.0 (Windows NT 10.0; rv:140.0) Gecko/20100101 Firefox/140.0';
@@ -25,9 +25,13 @@ test('Chromium defaults to MP4 only when it can encode H.264 and AAC', async () 
 
 test('only a container the user chose is restored', () => {
   assert.equal(savedExportContainer({}), undefined);
-  assert.equal(savedExportContainer({ exportContainer: 'webm', exportCodec: 'vp9' }), undefined);
-  assert.equal(savedExportContainer({ exportContainer: 'webm', exportCodec: 'vp8' }), 'webm');
-  assert.equal(savedExportContainer({ exportContainer: 'mp4', exportCodec: 'avc' }), 'mp4');
-  assert.equal(savedExportContainer({ exportContainer: 'webm', exportContainerChosen: true }), 'webm');
+  assert.equal(savedExportContainer({ exportContainer: 'webm' }), undefined);
+  assert.equal(savedExportContainer({ exportContainer: 'mp4' }), 'mp4');
+  assert.equal(savedExportContainer({ exportContainer: 'webm', exportContainerChosen: true, exportContainerRevision: CONTAINER_REVISION }), 'webm');
   assert.equal(savedExportContainer({ exportContainer: 'mp4', exportContainerChosen: false }), undefined);
+});
+
+test('a WebM choice saved before MP4 became the recommendation is moved to the default once', () => {
+  assert.equal(savedExportContainer({ exportContainer: 'webm', exportContainerChosen: true }), undefined);
+  assert.equal(savedExportContainer({ exportContainer: 'mp4', exportContainerChosen: true }), 'mp4');
 });

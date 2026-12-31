@@ -6,6 +6,12 @@
 
 export type ExportContainer = 'webm' | 'mp4';
 
+/**
+ * Bumped to move everyone to the default once: preferences saved before this
+ * revision no longer keep a WebM selection, because MP4 exports much faster.
+ */
+export const CONTAINER_REVISION = 1;
+
 export type EncoderSupportEnvironment = {
   userAgent: string;
   videoSupported: (config: VideoEncoderConfig) => Promise<{ supported?: boolean }>;
@@ -38,14 +44,15 @@ export async function defaultExportContainer(environment = browserEnvironment())
 /**
  * The container the user chose, or `undefined` to follow the default. Older
  * preferences saved the WebM default whether or not it was chosen, so only
- * their MP4 or VP8 selections count as a choice.
+ * their MP4 selections count as a choice.
  */
 export function savedExportContainer(saved: {
   exportContainer?: unknown;
-  exportCodec?: unknown;
   exportContainerChosen?: unknown;
+  exportContainerRevision?: unknown;
 }): ExportContainer | undefined {
   const container = saved.exportContainer === 'webm' || saved.exportContainer === 'mp4' ? saved.exportContainer : undefined;
+  if (saved.exportContainerRevision !== CONTAINER_REVISION && container === 'webm') return undefined;
   if (typeof saved.exportContainerChosen === 'boolean') return saved.exportContainerChosen ? container : undefined;
-  return container === 'mp4' || saved.exportCodec === 'vp8' ? container : undefined;
+  return container === 'mp4' ? container : undefined;
 }
