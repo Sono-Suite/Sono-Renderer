@@ -22,6 +22,17 @@ report it and stop.
 **Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
 v1.7.0, v1.8.0, then maintenance (v1.4.0 split in two, owner, 2026-12-29). Maintenance starts after v1.8.0. VM work is in v1.3.0. None starts without a new owner instruction.
 
+## v1.3.6 published and verified (2026-12-31)
+
+Tag `v1.3.6` at `89884856` (release run 53004397769): preview files load when
+chosen, export presets for resolution and frame rate, the loading bar no longer
+splits the buttons, desktop console windows and interface lag fixed, and less
+delay between pause and play with a music video. Published checksums,
+attestations and manifest commit match; the portable Windows build reports 1.3.6
+and rendered with NVENC and both generated backgrounds. The workflow run is
+marked failed only because GitHub never assigned a macOS runner to the
+`macos-build` job; macOS is not a published asset and was not checked.
+
 ## v1.3.5 published and verified (2026-12-31)
 
 Tag `v1.3.5` at `b67fb130` (release run 52914765618): shorter preview waits on
