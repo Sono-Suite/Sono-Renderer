@@ -62,7 +62,8 @@ const GLOBAL_EVALS: u32 = 1; // mut i32
 const GLOBAL_EVAL_LIMIT: u32 = 2; // mut i32
 const GLOBAL_STATUS: u32 = 3; // mut i32 (0 = ok, 2 = eval limit)
 
-// Linear memory slab globals (mut i32: byte base offset, f32 element length).
+// Linear memory slab globals (mut i32: byte base offset, element count). The
+// cells are f64, as the runtime stores them; compiled code works in f32.
 // Defaults are 0 (disabled -> falls back cleanly to host_mem_get / host_mem_set).
 const GLOBAL_SLAB_TEMP_BASE: u32 = 4;
 const GLOBAL_SLAB_TEMP_LEN: u32 = 5;
@@ -1257,12 +1258,13 @@ impl<'a> FuncCompiler<'a> {
         write_u32_leb(&mut self.code, base_g);
         self.local_get(idx_l);
         self.op(0xa8); // i32.trunc_f32_s
-        self.i32_const(2);
-        self.op(0x74); // i32.shl (* 4)
+        self.i32_const(3);
+        self.op(0x74); // i32.shl (* 8)
         self.op(0x6a); // i32.add
-        self.op(0x2a); // f32.load
-        self.code.push(0x02); // align=4
+        self.op(0x2b); // f64.load
+        self.code.push(0x03); // align=8
         write_u32_leb(&mut self.code, 0);
+        self.op(0xb6); // f32.demote_f64
         self.op(0x05);
         self.f32_const(block_id as f32);
         self.local_get(idx_l);
@@ -1297,12 +1299,13 @@ impl<'a> FuncCompiler<'a> {
         write_u32_leb(&mut self.code, base_g);
         self.local_get(idx_l);
         self.op(0xa8); // i32.trunc_f32_s
-        self.i32_const(2);
-        self.op(0x74); // i32.shl (* 4)
+        self.i32_const(3);
+        self.op(0x74); // i32.shl (* 8)
         self.op(0x6a); // i32.add
         self.local_get(val_l);
-        self.op(0x38); // f32.store
-        self.code.push(0x02); // align=4
+        self.op(0xbb); // f64.promote_f32
+        self.op(0x39); // f64.store
+        self.code.push(0x03); // align=8
         write_u32_leb(&mut self.code, 0);
         self.local_get(val_l);
         self.op(0x05);
