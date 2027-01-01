@@ -119,7 +119,7 @@ function hostImports(memory, bridgeCalls) {
         store.set(key(block, x + y * stride), value);
         return value;
       },
-      host_rem: (a, b) => f(a % b),
+      host_rem: (a, b) => (Math.abs(a) < Math.abs(b) ? a : Math.fround(a - Math.trunc(a / b) * b)),
       host_sin: (x) => f(Math.sin(x)),
       host_cos: (x) => f(Math.cos(x)),
       host_tan: (x) => f(Math.tan(x)),

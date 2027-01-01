@@ -164,6 +164,7 @@ mod watch_draw_function_tests {
             }));
             let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
             let mut vm = WatchVm::new(&nodes);
+            vm.context.skin_sprites.insert(values[0] as u32);
 
             assert_eq!(vm.execute(values.len()).unwrap(), 0.0);
             assert_eq!(vm.display_list.sprites.len(), 1);
@@ -195,6 +196,8 @@ mod watch_draw_function_tests {
         raw_nodes.push(json!({"func": "Draw", "args": args}));
         let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
         let mut vm = WatchVm::new(&nodes);
+        // `DebugLog` yields 0, so the draw names sprite 0.
+        vm.context.skin_sprites.insert(0);
 
         assert_eq!(vm.execute(draw_node).unwrap(), 0.0);
         let logged = vm
@@ -409,6 +412,7 @@ mod watch_audio_function_tests {
         let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
         let mut vm = WatchVm::new(&nodes);
         vm.context.time = 10.0;
+        vm.context.effect_clips.insert(9);
         vm.context.effect_clips.insert(10);
         let result = vm.execute(entry).unwrap();
 

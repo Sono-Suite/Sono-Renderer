@@ -2301,6 +2301,20 @@ fn run_cli(cli: Cli) -> Result<()> {
         Command::EvaluateNode { engine, node } => {
             let package = formats::load_engine(&engine)?;
             let mut vm = renderer::runtime::WatchVm::new(&package.watch.nodes);
+            // No skin or effect package is selected here: every declared sprite and
+            // clip counts as loaded, so the display list shows what the node asks for.
+            let declared = |section: &serde_json::Value, list: &str| {
+                section
+                    .get(list)
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|entry| entry.get("id")?.as_u64())
+                    .filter_map(|id| u32::try_from(id).ok())
+                    .collect()
+            };
+            vm.context.skin_sprites = declared(&package.watch.skin, "sprites");
+            vm.context.effect_clips = declared(&package.watch.effect, "clips");
             let value = vm.execute(node)?;
             println!("value: {value}");
             println!(

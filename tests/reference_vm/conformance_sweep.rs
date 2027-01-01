@@ -7,7 +7,7 @@
 //!
 //! Not compared here, because the Testing VM does not model them: curved-draw
 //! geometry (it records operands only), draws whose sprite id names no sprite,
-//! the sizes of data-dependent blocks, the entity array views 4101-4103, and
+//! the sizes of data-dependent blocks, slots past one entity's row, and
 //! operand counts it rejects but production accepts (the application's
 //! behaviour for them is not established).
 
@@ -20,9 +20,9 @@ use std::sync::atomic::Ordering;
 
 const SEED: u32 = 0x1234_5678;
 
-const BLOCKS: [i64; 28] = [
+const BLOCKS: [i64; 30] = [
     1000, 1001, 1002, 1003, 1004, 1005, 1006, 2000, 2001, 2002, 2003, 2004, 2005, 3000, 4000, 4001,
-    4002, 4003, 4004, 4005, 4006, 4105, 4106, 5000, 5001, 10000, 999, 6000,
+    4002, 4003, 4004, 4005, 4006, 4101, 4102, 4105, 4106, 5000, 5001, 10000, 999, 6000,
 ];
 
 const SPECIAL: [f64; 40] = [
@@ -161,8 +161,8 @@ fn list(values: &[f64]) -> String {
         .join(",")
 }
 
-/// Length of the entity data and shared memory rows given to production.
-const ENTITY_ROW: usize = 16_384;
+/// Slots per entity in the data and shared memory arrays; the sweep runs entity 0.
+const ENTITY_ROW: usize = 32;
 
 /// Slots production holds in blocks whose size the Testing VM does not model.
 fn modelled_size(block: i64) -> usize {
@@ -170,7 +170,7 @@ fn modelled_size(block: i64) -> usize {
         1002 | 1003 => 16,
         1004 => 8,
         1006 => 10,
-        4001 | 4002 => ENTITY_ROW,
+        4001 | 4002 | 4101 | 4102 => ENTITY_ROW,
         _ => usize::MAX,
     }
 }
@@ -197,6 +197,7 @@ fn reference(
     if let Some(stage) = stage {
         vm = vm.with_lifecycle_stage(stage);
     }
+    vm.entity_index = Some(0);
     for &(block, slot, v) in &seeds.memory {
         vm.set_mem(block, slot, v);
     }
@@ -342,8 +343,9 @@ fn observe(
     for &(block, slot, v) in &seeds.memory {
         match block {
             3000 => rom[slot] = v,
-            4001 => rows[0][slot] = v,
-            4002 => rows[1][slot] = v,
+            // Entity 0's blocks are the first row of the entity arrays.
+            4001 | 4101 => rows[0][slot] = v,
+            4002 | 4102 => rows[1][slot] = v,
             _ => vm.memory.set(block, slot, v),
         }
     }
@@ -355,6 +357,7 @@ fn observe(
     vm.context.entity_shared_memory_length = Some(ENTITY_ROW);
     vm.context.entity_id = Some(0);
     vm.context.has_entity_data = true;
+    vm.context.entity_data_array_writable = true;
     vm.context.has_entity_shared_memory = true;
     vm.context.lifecycle_stage = stage.map(|stage| stage as u8);
     vm.context
@@ -381,8 +384,9 @@ fn observe(
                 values.into_iter().enumerate().collect()
             }
             3000 => vm.context.engine_rom.iter().copied().enumerate().collect(),
-            4001 => row(&vm.context.entity_data_array.read().unwrap()),
-            4002 => row(&vm.context.entity_shared_memory_array.read().unwrap()),
+            4001 | 4002 => Vec::new(),
+            4101 => row(&vm.context.entity_data_array.read().unwrap()),
+            4102 => row(&vm.context.entity_shared_memory_array.read().unwrap()),
             _ => vm.memory.entries_for_block(block),
         };
         for (slot, v) in values {

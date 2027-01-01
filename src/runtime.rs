@@ -1041,7 +1041,24 @@ impl<'a> WatchVm<'a> {
         value
     }
 
+    /// Entity Score and Entity Life are the current entity's slots of the
+    /// Entity Score Array (1 per entity) and Entity Life Array (4 per entity).
+    /// The other entity blocks share their array's storage where they are read.
+    #[inline(always)]
+    fn entity_slice(&self, block: i64, slot: usize) -> (i64, usize) {
+        let (array, stride) = match block {
+            4005 => (4105, 1),
+            4006 => (4106, 4),
+            _ => return (block, slot),
+        };
+        match self.context.entity_id {
+            Some(id) if slot < stride => (array, id * stride + slot),
+            _ => (block, slot),
+        }
+    }
+
     fn memory_get_untraced(&self, block: i64, slot: usize) -> f64 {
+        let (block, slot) = self.entity_slice(block, slot);
         if self.temp_fast_enabled
             && block == TEMPORARY_MEMORY_BLOCK
             && slot < TEMPORARY_MEMORY_SLOTS
@@ -1398,6 +1415,7 @@ impl<'a> WatchVm<'a> {
         if block == ENTITY_INFO_ARRAY_BLOCK || block == 4003 {
             return Ok(());
         }
+        let (block, slot) = self.entity_slice(block, slot);
         if self.temp_fast_enabled
             && block == TEMPORARY_MEMORY_BLOCK
             && slot < TEMPORARY_MEMORY_SLOTS
@@ -2245,7 +2263,8 @@ impl<'a> WatchVm<'a> {
                 }
                 // An id naming no sprite, or no segment, draws nothing.
                 let segment_count = to_index(args[11]).min(4096);
-                let Some(sprite_id) = resource_id(args[0]).filter(|_| segment_count >= 1) else {
+                let Some(sprite_id) = self.skin_sprite(args[0]).filter(|_| segment_count >= 1)
+                else {
                     return Ok(0.0);
                 };
                 let segment_count = segment_count as usize;
@@ -2333,7 +2352,7 @@ impl<'a> WatchVm<'a> {
                 if args[0] == -1.0 {
                     return Ok(0.0);
                 }
-                let Some(sprite_id) = resource_id(args[0]) else {
+                let Some(sprite_id) = self.skin_sprite(args[0]) else {
                     return Ok(0.0);
                 };
                 self.display_list.sprites.push(SpriteDraw {
@@ -2444,10 +2463,12 @@ impl<'a> WatchVm<'a> {
                 let args = self.all_args(index)?;
                 let time = args[1];
                 let minimum_distance = args[2];
-                // A fractional clip id is not an error; an id naming no clip is silent.
-                if self.host_accepts(HostGate::Audio) && args[0] >= 0.0 {
+                // An id naming no loaded clip is silent.
+                let clip =
+                    resource_id(args[0]).filter(|clip| self.context.effect_clips.contains(clip));
+                if let Some(clip) = clip.filter(|_| self.host_accepts(HostGate::Audio)) {
                     self.scheduled_effects.push(ScheduledEffect {
-                        clip_id: args[0] as i64,
+                        clip_id: i64::from(clip),
                         time,
                         minimum_distance,
                         requested_at: self.context.time,
@@ -2937,6 +2958,7 @@ impl<'a> WatchVm<'a> {
 
     #[inline(always)]
     fn memory_get_fast(&self, block: i64, slot: usize, refs: FastReadRefs<'_>) -> f64 {
+        let (block, slot) = self.entity_slice(block, slot);
         if self.temp_fast_enabled
             && block == TEMPORARY_MEMORY_BLOCK
             && slot < TEMPORARY_MEMORY_SLOTS
@@ -3033,11 +3055,16 @@ impl<'a> WatchVm<'a> {
 
     /// `Draw` once its arguments are known, for the compiled paths.
     /// `vals` holds all 14 operands; missing ones are already 0.
+    /// The skin sprite a draw names; a sprite the skin does not have draws nothing.
+    fn skin_sprite(&self, value: f64) -> Option<u32> {
+        resource_id(value).filter(|id| self.context.skin_sprites.contains(id))
+    }
+
     fn push_draw(&mut self, vals: &[f64; 14], node: usize) -> Result<f64> {
         if !self.host_accepts(HostGate::Render) || vals[0] == -1.0 {
             return Ok(0.0);
         }
-        let Some(sprite_id) = resource_id(vals[0]) else {
+        let Some(sprite_id) = self.skin_sprite(vals[0]) else {
             return Ok(0.0);
         };
         self.display_list.sprites.push(SpriteDraw {

@@ -2038,9 +2038,12 @@ impl<'a> WatchRuntime<'a> {
             return true;
         };
         if reads_address {
-            matches!(block, 4101 | 4102)
+            matches!(block, 4101 | 4102 | 4105 | 4106)
         } else {
-            matches!(block, 1004 | 4001 | 4002 | 4101 | 4102)
+            matches!(
+                block,
+                1004 | 4001 | 4002 | 4005 | 4006 | 4101 | 4102 | 4105 | 4106
+            )
         }
     }
 

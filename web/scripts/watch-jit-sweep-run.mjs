@@ -39,7 +39,7 @@ function imports(memory) {
       store.set(`${block}:${index}`, Math.fround(value));
       return value;
     },
-    host_rem: (a, b) => Math.fround(a % b),
+    host_rem: (a, b) => (Math.abs(a) < Math.abs(b) ? a : Math.fround(a - Math.trunc(a / b) * b)),
   };
   for (const name of ["pow", "mem_get_shifted", "mem_set_shifted", "sin", "cos", "tan", "log", "eval", "draw"]) {
     env[`host_${name}`] = unexpected(name);

@@ -1400,6 +1400,12 @@ mod watch_get_function_tests {
                 && block != 4102
                 && block != 4103
             {
+                // Entity Score and Life are entity 1's slots of their arrays.
+                let (block, index) = match block {
+                    4005 => (4105, 1 + index),
+                    4006 => (4106, 4 + index),
+                    _ => (block, index),
+                };
                 vm.memory.set(block, index, expected);
             }
         }

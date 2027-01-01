@@ -3232,6 +3232,8 @@ mod tests {
             }
         }
 
+        // Compile the graph as engine loading hands it over (constants folded).
+        crate::runtime::normalize_constant_zeros(&mut nodes);
         let compiled = compile_targets(&nodes, &targets, CompileMode::PureCompute);
         let mut cases = Vec::new();
         for ((name, (_, root)), entry) in names.iter().zip(&targets).zip(&compiled.report.entries) {

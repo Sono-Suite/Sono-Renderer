@@ -3032,6 +3032,7 @@ mod tests {
         let mut session = EventSession {
             stepper: WatchFrameStepper::new(&watch, &level, 10).unwrap(),
         };
+        session.stepper.runtime_mut().context.effect_clips.insert(0);
         let end = crate::export_end::discover(
             &mut session,
             10,
@@ -3132,6 +3133,7 @@ mod tests {
         }))
         .unwrap();
         let mut timeline = WatchFrameStepper::new(&watch, &level, 1).unwrap();
+        timeline.runtime_mut().context.skin_sprites.insert(0);
         let first = timeline.advance_to(0).unwrap();
         let second = timeline.advance_to(1).unwrap();
         let third = timeline.advance_to(2).unwrap();

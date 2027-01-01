@@ -274,7 +274,16 @@ fn host_operations_keep_order_laziness_memory_and_display_state() {
     .unwrap();
     let root = nodes.len() - 1;
     let graph = CompiledWatchGraph::compile(&nodes);
-    let compiled = check(&nodes, root, |vm| vm.context.time = 42.0, &graph);
+    let compiled = check(
+        &nodes,
+        root,
+        |vm| {
+            vm.context.time = 42.0;
+            vm.context.skin_sprites.insert(1);
+            vm.context.effect_clips.insert(7);
+        },
+        &graph,
+    );
     assert_eq!(
         compiled.scheduled_effects.len(),
         1,
