@@ -1,5 +1,8 @@
 use anyhow::{Context, Result};
 
+#[path = "watch_float_math.rs"]
+mod float_math;
+
 /// Round a renderer-hosted Watch value to the binary32 precision used by the
 /// Sonolus 1.1.4 node, stack, and memory representations. The renderer keeps
 /// these values in `f64` containers for its platform-independent APIs, so this
@@ -63,65 +66,55 @@ pub(crate) fn modulus_values(values: &[f64]) -> Result<f64> {
     })
 }
 
-/// `Power`: a NaN operand gives NaN, -1 raised to an infinity is NaN and a zero
-/// result is positive.
+/// `Power`: binary32 with the C `pow` special cases.
 pub(crate) fn power(base: f64, exponent: f64) -> f64 {
-    if base.is_nan() || exponent.is_nan() || (base == -1.0 && exponent.is_infinite()) {
-        return f64::NAN;
-    }
-    let result = base.powf(exponent);
-    if result == 0.0 {
-        0.0
-    } else {
-        result
-    }
+    f64::from(float_math::pow(base as f32, exponent as f32))
 }
 
-/// A NaN operand is ignored; equal operands (including signed zeros) give the second.
+/// IEEE 754 minNum: a NaN operand is ignored and -0.0 orders below +0.0.
 pub(crate) fn minimum(left: f64, right: f64) -> f64 {
-    if left < right || right.is_nan() {
-        left
-    } else {
+    if left.is_nan() || (!right.is_nan() && right.total_cmp(&left).is_lt()) {
         right
+    } else {
+        left
     }
 }
 
-/// As `minimum`, for the larger operand.
+/// IEEE 754 maxNum, the counterpart of `minimum`.
 pub(crate) fn maximum(left: f64, right: f64) -> f64 {
-    if left > right || right.is_nan() {
-        left
-    } else {
+    if left.is_nan() || (!right.is_nan() && right.total_cmp(&left).is_gt()) {
         right
+    } else {
+        left
     }
 }
 
-/// Upper bound first, then lower bound: NaN `value` gives `high`, inverted bounds
-/// give `low`.
+/// `max(low, min(high, value))`: NaN `value` gives `high`, inverted bounds give `low`.
 pub(crate) fn clamp(value: f64, low: f64, high: f64) -> f64 {
-    let upper = if high < value || value.is_nan() {
-        high
-    } else {
-        value
-    };
-    if upper < low || upper.is_nan() {
-        low
-    } else {
-        upper
-    }
+    maximum(low, minimum(high, value))
 }
 
-/// `value` limited to [0, 1]; NaN becomes 1 and negative zero is kept.
+/// `value` limited to [0, 1]; NaN becomes 1 and negative zero becomes positive zero.
 pub(crate) fn clamp_unit(value: f64) -> f64 {
-    let upper = if value > 1.0 || value.is_nan() {
-        1.0
-    } else {
-        value
-    };
-    if upper < 0.0 {
-        0.0
-    } else {
-        upper
-    }
+    maximum(minimum(value, 1.0), 0.0)
+}
+
+macro_rules! single_unary {
+    ($($name:ident => $routine:ident),*) => {$(
+        pub(crate) fn $name(value: f64) -> f64 {
+            f64::from(float_math::$routine(value as f32))
+        }
+    )*};
+}
+
+single_unary!(
+    sine => sin, cosine => cos, tangent => tan, arcsine => asin, arccosine => acos,
+    arctangent => atan, hyperbolic_sine => sinh, hyperbolic_cosine => cosh,
+    hyperbolic_tangent => tanh, natural_log => ln
+);
+
+pub(crate) fn arctangent2(y: f64, x: f64) -> f64 {
+    f64::from(float_math::atan2(y as f32, x as f32))
 }
 
 /// `RemapClamped` limits the result, not the ratio, to the ordered output bounds.
@@ -139,14 +132,9 @@ pub(crate) fn degrees(value: f64) -> f64 {
     value * f64::from(57.295_78_f32)
 }
 
-/// `LifeScheduled` values are 32-bit integers: truncated, NaN 0, +Inf minimum.
+/// `LifeScheduled` values are 32-bit integers: truncated, saturated, NaN 0.
 pub(crate) fn life_value(value: f64) -> f64 {
-    let value = value as f32;
-    f64::from(if value == f32::INFINITY {
-        i32::MIN
-    } else {
-        value as i32
-    })
+    f64::from(value as f32 as i32)
 }
 
 pub(crate) fn remainder_values(values: &[f64]) -> Result<f64> {
@@ -169,18 +157,23 @@ pub(crate) fn single_divide(left: f64, right: f64) -> f64 {
     watch_single(watch_single(left) / watch_single(right))
 }
 
-/// Evaluate Sonolus `Mod` using the exact binary32 formula verified from
-/// Sonolus v1.1.5 `Mod` semantics:
-/// `fmodf(fmodf(lhs, rhs) + rhs, rhs)`.
+/// Evaluate Sonolus 1.1.5 `Mod`: `rem(b + rem(a, b), b)`.
 pub(crate) fn mathematical_modulus(left: f64, right: f64) -> Result<f64> {
-    let lhs = left as f32;
-    let rhs = right as f32;
-    Ok(f64::from(((lhs % rhs) + rhs) % rhs))
+    let divisor = watch_single(right);
+    Ok(remainder(
+        single_add(divisor, remainder(left, divisor)),
+        divisor,
+    ))
 }
 
-/// Evaluate Sonolus `Rem` using floating-point remainder semantics.
+/// Evaluate Sonolus `Rem`: a dividend smaller in magnitude than the divisor is
+/// returned unchanged, otherwise `a - trunc(a / b) * b` in binary64, rounded.
 pub(crate) fn remainder(left: f64, right: f64) -> f64 {
-    left % right
+    let (left, right) = (watch_single(left), watch_single(right));
+    if left.abs() < right.abs() {
+        return left;
+    }
+    watch_single(left - (left / right).trunc() * right)
 }
 
 /// Returns the greatest integer less than or equal to `value`.
@@ -193,13 +186,9 @@ pub(crate) fn ceil(value: f64) -> f64 {
     value.ceil()
 }
 
-/// `Round`: halves to even, and both zeros give positive zero.
+/// `Round`: halves to even; a zero result keeps the sign of the operand.
 pub(crate) fn round(value: f64) -> f64 {
-    if value == 0.0 {
-        0.0
-    } else {
-        value.round_ties_even()
-    }
+    value.round_ties_even()
 }
 
 /// Returns the integer part of `value`, truncated toward zero.

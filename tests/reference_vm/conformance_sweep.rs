@@ -13,7 +13,7 @@
 
 use super::*;
 use renderer::runtime::{ParticleEffectEvent, WatchVm};
-use renderer::vm_test_entry::with_backend;
+use renderer::vm_test_entry::{loaded, with_backend};
 use renderer::watch_runtime::LifecycleStage;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
@@ -324,7 +324,7 @@ fn differential_production(
     stage: Option<LifecycleStage>,
 ) -> Observation {
     match backend {
-        Production::Interpreter => observe(&mut WatchVm::new(nodes), entry, seeds, stage),
+        Production::Interpreter => observe(&mut WatchVm::new(&loaded(nodes)), entry, seeds, stage),
         _ => with_backend(nodes, entry, matches!(backend, Production::SonoGcc), |vm| {
             observe(vm, entry, seeds, stage)
         }),
@@ -815,4 +815,73 @@ fn differential_particle_handle_round_trip() {
         }
     }
     finish(report);
+}
+
+/// Production and the Testing VM transcribe the transcendental routines
+/// separately; compare them bit for bit over random and structured inputs.
+#[test]
+fn transcendental_functions_match_bit_for_bit() {
+    use crate::float_math as reference;
+    use renderer::vm_test_entry::transcendental;
+
+    type Unary = fn(f32) -> f32;
+    let unary: [(&str, Unary); 10] = [
+        ("Sin", reference::sin),
+        ("Cos", reference::cos),
+        ("Tan", reference::tan),
+        ("Arcsin", reference::asin),
+        ("Arccos", reference::acos),
+        ("Arctan", reference::atan),
+        ("Sinh", reference::sinh),
+        ("Cosh", reference::cosh),
+        ("Tanh", reference::tanh),
+        ("Log", reference::log),
+    ];
+    // Every exponent with edge mantissas, both signs, then random bit patterns.
+    let mut inputs = Vec::new();
+    for high in 0..512u32 {
+        for low in [0, 1, 0x3f_ffff, 0x40_0000, 0x7f_fffe, 0x7f_ffff] {
+            inputs.push((high << 23) | low);
+        }
+    }
+    let mut state = 0x9e37_79b9u32;
+    let mut random = move || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state
+    };
+    for index in 0..400_000u32 {
+        let bits = random();
+        inputs.push(bits);
+        // Moderate magnitudes, where charts live.
+        inputs.push((bits & 0x807f_ffff) | ((110 + index % 36) << 23));
+    }
+    let same = |a: f32, b: f32| a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan());
+    let mut failures = Vec::new();
+    for (index, &bits) in inputs.iter().enumerate() {
+        let x = f32::from_bits(bits);
+        for (name, function) in unary {
+            let (expected, actual) = (function(x), transcendental(name, x, 0.0));
+            if !same(expected, actual) && failures.len() < 20 {
+                failures.push(format!("{name}({x:e}) = {actual:e}, expected {expected:e}"));
+            }
+        }
+        // Pairs: a structured or random value against another from the list.
+        let y = f32::from_bits(inputs[(index * 7919 + 13) % inputs.len()]);
+        for (a, b) in [(x, y), (y, x), (x, (index % 17) as f32 - 8.0), (2.0, x)] {
+            for (name, function) in [
+                ("Power", reference::pow as fn(f32, f32) -> f32),
+                ("Arctan2", reference::atan2),
+            ] {
+                let (expected, actual) = (function(a, b), transcendental(name, a, b));
+                if !same(expected, actual) && failures.len() < 20 {
+                    failures.push(format!(
+                        "{name}({a:e}, {b:e}) = {actual:e}, expected {expected:e}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

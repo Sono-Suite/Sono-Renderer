@@ -1,4 +1,4 @@
-use crate::watch_numeric::clamp_unit;
+use crate::watch_numeric::{clamp_unit, cosine as cosine_of, power, sine as sine_of};
 
 /// Evaluate the documented Sonolus easing families. The easings.net reference
 /// distinguishes its InOutBack and InOutElastic curves from simple half-curve
@@ -150,15 +150,15 @@ pub(crate) fn ease_instruction(family: &str, direction: &str, value: f64) -> f64
 }
 
 fn sin32(x: f32) -> f32 {
-    f64::from(x).sin() as f32
+    sine_of(f64::from(x)) as f32
 }
 
 fn cos32(x: f32) -> f32 {
-    f64::from(x).cos() as f32
+    cosine_of(f64::from(x)) as f32
 }
 
 fn pow2(x: f32) -> f32 {
-    2.0_f64.powf(f64::from(x)) as f32
+    power(2.0, f64::from(x)) as f32
 }
 
 fn sine(direction: &str, x: f32) -> f32 {

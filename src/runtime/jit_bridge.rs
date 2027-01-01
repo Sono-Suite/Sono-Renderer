@@ -344,22 +344,22 @@ pub extern "C" fn sono_jit_pow(base: f32, exponent: f32) -> f32 {
 
 #[no_mangle]
 pub extern "C" fn sono_jit_sin(value: f32) -> f32 {
-    f64::from(value).sin() as f32
+    sine(value.into()) as f32
 }
 
 #[no_mangle]
 pub extern "C" fn sono_jit_cos(value: f32) -> f32 {
-    f64::from(value).cos() as f32
+    cosine(value.into()) as f32
 }
 
 #[no_mangle]
 pub extern "C" fn sono_jit_tan(value: f32) -> f32 {
-    f64::from(value).tan() as f32
+    tangent(value.into()) as f32
 }
 
 #[no_mangle]
 pub extern "C" fn sono_jit_log(value: f32) -> f32 {
-    f64::from(value).ln() as f32
+    natural_log(value.into()) as f32
 }
 
 #[no_mangle]

@@ -701,14 +701,14 @@ mod approximate_watch_operation_tests {
     }
 
     #[test]
-    fn random_integer_bounds_match_sonolus_v1_1_5_truncation_and_pos_inf_cast() {
+    fn random_integer_bounds_truncate_and_saturate_like_sonolus_v1_1_5() {
         // Verified against Sonolus v1.1.5 RandomInteger bound conversion:
-        // +Inf selects 0x80000000; other values use a saturating truncation.
+        // truncation toward zero, saturated to 32 bits.
         assert_eq!(random_integer_bound(1.75), 1);
         assert_eq!(random_integer_bound(-1.75), -1);
         assert_eq!(random_integer_bound(2_147_483_648.0), i32::MAX);
         assert_eq!(random_integer_bound(-2_147_483_672.0), i32::MIN);
-        assert_eq!(random_integer_bound(f64::INFINITY), i32::MIN);
+        assert_eq!(random_integer_bound(f64::INFINITY), i32::MAX);
         assert_eq!(random_integer_bound(f64::NEG_INFINITY), i32::MIN);
         assert_eq!(random_integer_bound(f64::NAN), 0);
     }

@@ -242,7 +242,7 @@ impl CompiledWatchGraph {
                 .value
                 .as_ref()
                 .and_then(serde_json::Value::as_f64)
-                .map(watch_single)
+                .map(|value| watch_single(value) + 0.0)
             {
                 nodes.push(CompiledNode {
                     op: WatchOp::Const,

@@ -39,6 +39,13 @@ fn collect_block(vm: &WatchVm<'_>, block: i64) -> Vec<(usize, f64)> {
         .collect()
 }
 
+/// The graph as engine loading hands it to production (see `watch.rs`).
+pub fn loaded(nodes: &[EngineNode]) -> Vec<EngineNode> {
+    let mut nodes = nodes.to_vec();
+    crate::runtime::normalize_constant_zeros(&mut nodes);
+    nodes
+}
+
 /// Execute `entry` through the compiled graph (`CompiledWatchGraph`) with the
 /// interpreter as its generic fallback.
 pub fn run_compiled_graph(
@@ -47,6 +54,7 @@ pub fn run_compiled_graph(
     preset: &[(i64, usize, f64)],
     block: i64,
 ) -> TestRun {
+    let nodes = &loaded(nodes)[..];
     let graph = CompiledWatchGraph::compile(nodes);
     let mut vm = WatchVm::new(nodes);
     vm.set_compiled_graph(Some(&graph));
@@ -69,6 +77,7 @@ pub fn run_sono_gcc(
     preset: &[(i64, usize, f64)],
     block: i64,
 ) -> TestRun {
+    let nodes = &loaded(nodes)[..];
     let program = compile_program(nodes, &[entry]);
     let graph = CompiledWatchGraph::compile(nodes);
     let mut vm = WatchVm::new(nodes);
@@ -103,6 +112,7 @@ pub fn with_backend<R>(
     native: bool,
     run: impl FnOnce(&mut WatchVm<'_>) -> R,
 ) -> R {
+    let nodes = &loaded(nodes)[..];
     let program = native
         .then(|| compile_program(nodes, &[entry]).ok())
         .flatten();
@@ -136,4 +146,26 @@ pub fn sono_gcc_native_roots(nodes: &[EngineNode], roots: &[usize]) -> Result<Ve
                 && coverage.get(root).is_some_and(|&compiled| compiled)
         })
         .collect())
+}
+
+/// One production transcendental function by operation name, for bit comparison
+/// over many inputs. `second` is used by `Power` and `Arctan2` only.
+pub fn transcendental(name: &str, first: f32, second: f32) -> f32 {
+    use crate::watch_numeric as numeric;
+    let (a, b) = (f64::from(first), f64::from(second));
+    (match name {
+        "Sin" => numeric::sine(a),
+        "Cos" => numeric::cosine(a),
+        "Tan" => numeric::tangent(a),
+        "Arcsin" => numeric::arcsine(a),
+        "Arccos" => numeric::arccosine(a),
+        "Arctan" => numeric::arctangent(a),
+        "Sinh" => numeric::hyperbolic_sine(a),
+        "Cosh" => numeric::hyperbolic_cosine(a),
+        "Tanh" => numeric::hyperbolic_tangent(a),
+        "Log" => numeric::natural_log(a),
+        "Arctan2" => numeric::arctangent2(a, b),
+        "Power" => numeric::power(a, b),
+        _ => unreachable!("unknown function {name}"),
+    }) as f32
 }

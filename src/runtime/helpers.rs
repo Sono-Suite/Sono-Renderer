@@ -1,18 +1,9 @@
 use crate::watch_numeric::{single_add, single_divide, single_multiply, single_subtract};
 
-/// Match Sonolus v1.1.5 `RandomInteger` bound conversion:
-/// `+Inf` selects `0x80000000`; other values use a saturating truncation.
+/// Sonolus 1.1.5 `RandomInteger` bound conversion: truncation toward zero,
+/// saturated to 32 bits, NaN 0.
 pub(super) fn random_integer_bound(value: f64) -> i32 {
-    let value = value as f32;
-    if value == f32::INFINITY {
-        i32::MIN
-    } else if value.is_nan() {
-        0
-    } else {
-        // Rust `f32 as i32` truncates toward zero and saturates to
-        // `i32::MIN..=i32::MAX`, matching a saturating float-to-integer conversion.
-        value as i32
-    }
+    value as f32 as i32
 }
 
 pub(super) fn approximate_operation_warning(name: &str) -> Option<(&'static str, &'static str)> {

@@ -794,7 +794,8 @@ impl<'a> FuncCompiler<'a> {
             let v = value
                 .as_f64()
                 .ok_or_else(|| "NonNumericLiteral".to_owned())?;
-            self.f32_const(v as f32);
+            // A constant zero is +0.0, and `-0.0 + 0.0` is +0.0.
+            self.f32_const(v as f32 + 0.0);
             return Ok(());
         }
 
@@ -1644,22 +1645,9 @@ impl<'a> FuncCompiler<'a> {
         self.op(0x0b);
     }
 
-    /// `Round`: halves to even, and both zeros give positive zero.
+    /// `f32.nearest` rounds halves to even and keeps the sign of zero.
     fn emit_round(&mut self, args: &[Value]) -> Result<(), String> {
-        let a = self.req_arg(args, 0)?;
-        let x_l = self.alloc_f32_local();
-        self.emit_expr(a)?;
-        self.local_tee(x_l);
-        self.f32_const(0.0);
-        self.op(0x5b); // f32.eq
-        self.op(0x04);
-        self.code.push(BLOCK_F32);
-        self.f32_const(0.0);
-        self.op(0x05);
-        self.local_get(x_l);
-        self.op(0x90); // f32.nearest
-        self.op(0x0b);
-        Ok(())
+        self.emit_unary_op(args, 0x90)
     }
 
     /// Sonolus 1.1.5 Sign: (x > 0) - (x < 0). Zero and NaN yield 0.
@@ -1753,83 +1741,49 @@ impl<'a> FuncCompiler<'a> {
         Ok(())
     }
 
-    /// Limit the value on the stack to 0..=1: NaN becomes 1 and -0 is kept.
+    /// `max(min(value, 1), 0)` on the value on the stack; NaN becomes 1.
     fn emit_unit_clamp(&mut self) {
         let value = self.alloc_f32_local();
+        let one = self.alloc_f32_local();
+        let zero = self.alloc_f32_local();
         self.local_set(value);
-        // upper = value > 1 || isnan(value) ? 1 : value
-        self.local_get(value);
         self.f32_const(1.0);
-        self.op(0x5e); // f32.gt
-        self.local_get(value);
-        self.local_get(value);
-        self.op(0x5c); // f32.ne (NaN)
-        self.op(0x72); // i32.or
-        self.op(0x04);
-        self.code.push(BLOCK_VOID);
-        self.f32_const(1.0);
+        self.local_set(one);
+        self.f32_const(0.0);
+        self.local_set(zero);
+        self.emit_pick(value, one, true);
         self.local_set(value);
-        self.op(0x0b);
-        self.local_get(value);
-        self.f32_const(0.0);
-        self.op(0x5d); // f32.lt
-        self.op(0x04);
-        self.code.push(BLOCK_F32);
-        self.f32_const(0.0);
-        self.op(0x05);
-        self.local_get(value);
-        self.op(0x0b);
+        self.emit_pick(value, zero, false);
     }
 
-    /// Push the smaller or larger of two locals: a NaN operand is ignored and
-    /// equal operands give the second.
+    /// IEEE minNum / maxNum of two locals: `f32.min`/`f32.max`, ignoring a NaN operand.
     fn emit_pick(&mut self, a_l: u32, b_l: u32, is_min: bool) {
         self.local_get(a_l);
+        self.local_get(a_l);
+        self.op(0x5c); // f32.ne (a is NaN)
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
         self.local_get(b_l);
-        self.op(if is_min { 0x5d } else { 0x5e }); // f32.lt / f32.gt
+        self.op(0x05);
         self.local_get(b_l);
         self.local_get(b_l);
-        self.op(0x5c); // f32.ne (NaN)
-        self.op(0x72); // i32.or
+        self.op(0x5c); // f32.ne (b is NaN)
         self.op(0x04);
         self.code.push(BLOCK_F32);
         self.local_get(a_l);
         self.op(0x05);
+        self.local_get(a_l);
         self.local_get(b_l);
+        self.op(if is_min { 0x96 } else { 0x97 }); // f32.min / f32.max
+        self.op(0x0b);
         self.op(0x0b);
     }
 
-    /// Upper bound first, then lower bound: NaN `x` gives `hi`, inverted bounds
-    /// give `lo`.
     fn emit_clamp_locals(&mut self, x_l: u32, lo_l: u32, hi_l: u32) {
         let upper_l = self.alloc_f32_local();
-        self.local_get(hi_l);
-        self.local_get(x_l);
-        self.op(0x5d); // f32.lt
-        self.local_get(x_l);
-        self.local_get(x_l);
-        self.op(0x5c); // f32.ne (NaN)
-        self.op(0x72); // i32.or
-        self.op(0x04);
-        self.code.push(BLOCK_F32);
-        self.local_get(hi_l);
-        self.op(0x05);
-        self.local_get(x_l);
-        self.op(0x0b);
+        self.emit_pick(hi_l, x_l, true);
         self.local_set(upper_l);
-        self.local_get(upper_l);
-        self.local_get(lo_l);
-        self.op(0x5d); // f32.lt
-        self.local_get(upper_l);
-        self.local_get(upper_l);
-        self.op(0x5c); // f32.ne (NaN)
-        self.op(0x72); // i32.or
-        self.op(0x04);
-        self.code.push(BLOCK_F32);
-        self.local_get(lo_l);
-        self.op(0x05);
-        self.local_get(upper_l);
-        self.op(0x0b);
+        self.emit_pick(lo_l, upper_l, false);
     }
 
     fn emit_lerp(&mut self, args: &[Value], clamped: bool) -> Result<(), String> {
@@ -2213,11 +2167,7 @@ impl<'a> FuncCompiler<'a> {
             .and_then(|n| n.value.as_ref())
             .and_then(Value::as_f64)
             .ok_or_else(|| "DynamicBreak".to_owned())? as f32;
-        let level = if count == f32::INFINITY {
-            0
-        } else {
-            usize::try_from(count as i32).unwrap_or(0)
-        };
+        let level = usize::try_from(count as i32).unwrap_or(0);
         let val = self.req_arg(args, 1)?;
         if level == 0 {
             return self.emit_expr(val);

@@ -29,7 +29,7 @@ pub struct WatchData {
     pub entity_shared_memory_length: i32,
     #[serde(default)]
     pub archetypes: Vec<WatchArchetype>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_nodes")]
     /// Immutable graph storage is shared by renderer workers and GUI
     /// precompilation without copying the complete Watch graph.
     pub nodes: Arc<Vec<EngineNode>>,
@@ -57,6 +57,14 @@ fn default_entity_data_length() -> i32 {
 
 fn default_entity_shared_memory_length() -> i32 {
     DEFAULT_ENTITY_SHARED_MEMORY_LENGTH
+}
+
+fn deserialize_nodes<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Arc<Vec<EngineNode>>, D::Error> {
+    let mut nodes = Vec::<EngineNode>::deserialize(deserializer)?;
+    crate::runtime::normalize_constant_zeros(&mut nodes);
+    Ok(Arc::new(nodes))
 }
 
 fn deserialize_skin<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Value, D::Error> {

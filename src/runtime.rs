@@ -7,10 +7,12 @@ use crate::watch_memory_address::{
     fixed_block_len, pointed_cell, shifted_index, to_index, watch_block, watch_cell, watch_slot,
 };
 use crate::watch_numeric::{
-    add_values, ceil, clamp, clamp_between, clamp_unit, degrees, divide_values, floor, life_value,
-    mathematical_modulus, maximum, minimum, modulus_values, multiply_values, power, power_values,
-    radians, remainder, remainder_values, round, single_add, single_divide, single_multiply,
-    single_subtract, subtract_values, trunc, watch_single,
+    add_values, arccosine, arcsine, arctangent, arctangent2, ceil, clamp, clamp_between,
+    clamp_unit, cosine, degrees, divide_values, floor, hyperbolic_cosine, hyperbolic_sine,
+    hyperbolic_tangent, life_value, mathematical_modulus, maximum, minimum, modulus_values,
+    multiply_values, natural_log, power, power_values, radians, remainder, remainder_values, round,
+    sine, single_add, single_divide, single_multiply, single_subtract, subtract_values, tangent,
+    trunc, watch_single,
 };
 use crate::watch_runtime::LifecycleStage;
 use anyhow::{bail, Context, Result};
@@ -117,6 +119,10 @@ mod memory;
 use memory::same_entry;
 pub use memory::Memory;
 use memory::{DENSE_ENTITY_MEM_CAP, ENTITY_MEMORY_BLOCK};
+
+#[path = "runtime/constants.rs"]
+mod constants;
+pub use constants::normalize_constant_zeros;
 
 #[path = "runtime/compiled_graph.rs"]
 mod compiled_graph;
@@ -853,7 +859,8 @@ impl<'a> WatchVm<'a> {
             .value
             .as_ref()
             .and_then(serde_json::Value::as_f64)
-            .map(watch_single)
+            // A constant zero is +0.0, and `-0.0 + 0.0` is +0.0.
+            .map(|value| watch_single(value) + 0.0)
         {
             if self.capture_draw_argument_values {
                 self.draw_argument_values.insert(index, value);
@@ -886,7 +893,17 @@ impl<'a> WatchVm<'a> {
         {
             self.eval_function(index, function)
         } else {
-            self.eval_function(index, function).map(watch_single)
+            // A pure function of constants is a constant, and constant zeros are +0.0.
+            self.eval_function(index, function).map(|value| {
+                let value = watch_single(value);
+                if value.to_bits() == (-0.0_f64).to_bits()
+                    && constants::is_constant_expression(self.nodes, index)
+                {
+                    0.0
+                } else {
+                    value
+                }
+            })
         };
         self.depth -= 1;
         if self.context.execution_trace.is_some() {
@@ -2760,7 +2777,7 @@ impl<'a> WatchVm<'a> {
                     bail!("Arctan2 requires exactly two arguments");
                 }
                 let (y, x) = binary(self)?;
-                Ok(y.atan2(x))
+                Ok(arctangent2(y, x))
             }
             "Abs" | "Arctan" | "Ceil" | "Cos" | "Floor" | "Log" | "Negate" | "Not" | "Round"
             | "Sin" | "Trunc" | "Frac" | "Sign" | "Radian" | "Degree" | "Arcsin" | "Arccos"
@@ -2768,15 +2785,15 @@ impl<'a> WatchVm<'a> {
                 let value = fixed_unary(self)?;
                 Ok(match name {
                     "Abs" => value.abs(),
-                    "Arctan" => value.atan(),
+                    "Arctan" => arctangent(value),
                     "Ceil" => ceil(value),
-                    "Cos" => value.cos(),
+                    "Cos" => cosine(value),
                     "Floor" => floor(value),
-                    "Log" => value.ln(),
+                    "Log" => natural_log(value),
                     "Negate" => -value,
                     "Not" => truth(value == 0.0),
                     "Round" => round(value),
-                    "Sin" => value.sin(),
+                    "Sin" => sine(value),
                     "Trunc" => trunc(value),
                     // Sonolus 1.1.5 `Frac`: floor, then x - floor(x).
                     "Frac" => value - value.floor(),
@@ -2792,12 +2809,12 @@ impl<'a> WatchVm<'a> {
                     }
                     "Radian" => radians(value),
                     "Degree" => degrees(value),
-                    "Arcsin" => value.asin(),
-                    "Arccos" => value.acos(),
-                    "Tan" => value.tan(),
-                    "Cosh" => value.cosh(),
-                    "Sinh" => value.sinh(),
-                    "Tanh" => value.tanh(),
+                    "Arcsin" => arcsine(value),
+                    "Arccos" => arccosine(value),
+                    "Tan" => tangent(value),
+                    "Cosh" => hyperbolic_cosine(value),
+                    "Sinh" => hyperbolic_sine(value),
+                    "Tanh" => hyperbolic_tangent(value),
                     _ => unreachable!(),
                 })
             }
@@ -3632,13 +3649,13 @@ impl<'a> WatchVm<'a> {
                             0.0
                         }
                     }
-                    WatchOp::Sin => v.sin(),
-                    WatchOp::Cos => v.cos(),
-                    WatchOp::Tan => v.tan(),
-                    WatchOp::Arcsin => v.asin(),
-                    WatchOp::Arccos => v.acos(),
-                    WatchOp::Arctan => v.atan(),
-                    WatchOp::Log => v.ln(),
+                    WatchOp::Sin => sine(v),
+                    WatchOp::Cos => cosine(v),
+                    WatchOp::Tan => tangent(v),
+                    WatchOp::Arcsin => arcsine(v),
+                    WatchOp::Arccos => arccosine(v),
+                    WatchOp::Arctan => arctangent(v),
+                    WatchOp::Log => natural_log(v),
                     WatchOp::EaseInQuad => ease_instruction("Quad", "In", v),
                     WatchOp::EaseOutQuad => ease_instruction("Quad", "Out", v),
                     WatchOp::EaseInOutQuad => ease_instruction("Quad", "InOut", v),
@@ -3656,7 +3673,7 @@ impl<'a> WatchVm<'a> {
                 }
                 let y = self.eval_compiled_arg(graph, args[0], refs)?;
                 let x = self.eval_compiled_arg(graph, args[1], refs)?;
-                Ok(y.atan2(x))
+                Ok(arctangent2(y, x))
             }
             WatchOp::Clamp => {
                 if count != 3 {

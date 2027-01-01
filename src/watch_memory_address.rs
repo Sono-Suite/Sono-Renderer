@@ -24,13 +24,9 @@ pub(crate) fn watch_block(value: f64) -> Option<i64> {
 }
 
 /// Index, offset, stride and length operands: truncated toward zero and saturated
-/// to 32 bits. NaN is 0 and positive infinity is the minimum integer.
+/// to 32 bits. NaN is 0.
 pub(crate) fn to_index(value: f64) -> i32 {
-    if value == f64::INFINITY {
-        i32::MIN
-    } else {
-        value as i32
-    }
+    value as i32
 }
 
 /// Slot count of the blocks whose size does not depend on level or engine data.
@@ -90,7 +86,7 @@ mod tests {
 
     #[test]
     fn index_and_block_conversions_follow_the_testing_vm() {
-        assert_eq!(to_index(f64::INFINITY), i32::MIN);
+        assert_eq!(to_index(f64::INFINITY), i32::MAX);
         assert_eq!(to_index(f64::NEG_INFINITY), i32::MIN);
         assert_eq!(to_index(f64::NAN), 0);
         assert_eq!(to_index(-1.9), -1);
