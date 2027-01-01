@@ -249,6 +249,9 @@ pub(crate) struct RefVm<'a> {
     pub(crate) particle_effects: BTreeSet<u32>,
     /// Number of archetypes of the level; `None` sets no upper bound on `Spawn` ids.
     pub(crate) archetype_count: Option<u32>,
+    /// The entity a callback runs for. When set, the entity blocks are that entity's slots
+    /// of the entity array blocks, as in 1.1.5; when unset they are separate storage.
+    pub(crate) entity_index: Option<usize>,
     /// Whether `DebugLog` and `DebugPause` act. On by default so tests can observe them.
     pub(crate) debug_enabled: bool,
     /// xorshift32 state for Random/RandomInteger (ASSUMED initial state).
@@ -278,6 +281,7 @@ impl<'a> RefVm<'a> {
             effect_clips: BTreeSet::new(),
             particle_effects: BTreeSet::new(),
             archetype_count: None,
+            entity_index: None,
             debug_enabled: true,
             random_state: random::TEST_FIXTURE_STATE,
             bpm_changes: Vec::new(),
@@ -344,10 +348,30 @@ impl<'a> RefVm<'a> {
         }
     }
 
+    /// Where the slot `block[slot]` is stored.
+    pub(crate) fn storage(&self, block: i64, slot: usize) -> (i64, usize) {
+        // (entity block, its array block, slots per entity)
+        const ENTITY: [(i64, i64, usize); 5] = [
+            (4001, 4101, 32),
+            (4002, 4102, 32),
+            (4003, 4103, 3),
+            (4005, 4105, 1),
+            (4006, 4106, 4),
+        ];
+        let shared = self.entity_index.and_then(|entity| {
+            ENTITY
+                .iter()
+                .find(|&&(own, _, stride)| own == block && slot < stride)
+                .map(|&(_, array, stride)| (array, entity * stride + slot))
+        });
+        shared.unwrap_or((block, slot))
+    }
+
     pub(crate) fn set_mem(&mut self, block: i64, slot: usize, value: f64) {
         let rounded = f32_boundary(value);
-        let old = self.memory.get(&(block, slot)).copied().unwrap_or(0.0);
-        self.memory.insert((block, slot), rounded);
+        let key = self.storage(block, slot);
+        let old = self.memory.get(&key).copied().unwrap_or(0.0);
+        self.memory.insert(key, rounded);
         self.effects.push(RefEffect::MemoryWrite {
             block,
             slot,
@@ -406,7 +430,8 @@ impl<'a> RefVm<'a> {
     }
 
     pub(crate) fn get_mem(&mut self, block: i64, slot: usize) -> f64 {
-        let value = self.memory.get(&(block, slot)).copied().unwrap_or(0.0);
+        let key = self.storage(block, slot);
+        let value = self.memory.get(&key).copied().unwrap_or(0.0);
         self.effects
             .push(RefEffect::MemoryRead { block, slot, value });
         value

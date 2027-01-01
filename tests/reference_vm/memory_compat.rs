@@ -241,3 +241,23 @@ fn copy_end_and_source_offset_wrap_in_32_bits() {
     // Slot 0 takes the 7 from slot 1; slot 1 then takes the empty slot 2.
     assert_eq!(written, vec![0]);
 }
+
+#[test]
+fn entity_blocks_are_slices_of_the_entity_arrays_for_a_set_entity() {
+    let mut g = Graph::new();
+    let (own, array, value) = (g.val(4001.0), g.val(4101.0), g.val(9.0));
+    let (slot, in_array) = (g.val(2.0), g.val(34.0));
+    let write = g.call("Set", &[own, slot, value]);
+    let read = g.call("Get", &[array, in_array]);
+    let mut vm = RefVm::new(&g.nodes);
+    vm.entity_index = Some(1);
+    vm.execute(write).unwrap();
+    assert_eq!(
+        vm.execute(read).unwrap(),
+        9.0,
+        "entity 1, slot 2 is array slot 34"
+    );
+    let mut separate = RefVm::new(&g.nodes);
+    separate.execute(write).unwrap();
+    assert_eq!(separate.execute(read).unwrap(), 0.0, "no entity index");
+}
