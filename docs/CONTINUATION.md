@@ -274,7 +274,8 @@ Open:
   needed two tests rewritten. Unverified observation from it: a file tagged full
   range with limited-range samples may decode differently by tag and by frame.
 - Entity Input (4004) writes: decided by the owner on 2026-12-28, follow the wiki.
-  The Testing VM already does; production is to be corrected (FIX-19).
+  Superseded 2027-01-01: the application is followed, so the Testing VM and
+  production both allow the write at `preprocess` only.
 - Reads of 4000-4006 at `updateSpawn`: official pages disagree; the Testing VM rejects them.
 - The compiled dense fast path does not apply the `updateSpawn` rule. Other open VM
   items: B4-DV6, Arctan2 wording, unofficial IDs 1007 and 4104, stack pointer setter

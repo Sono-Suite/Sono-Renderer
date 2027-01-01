@@ -202,7 +202,7 @@ contending with another build's target directory, pass
   `tests/reference_vm/block_write_permissions.rs` holds the literal table. Where 1.1.5
   differs from the official pages the application is followed: 4004 is writable at
   `preprocess` only (this replaces the owner decision of 2026-12-28 to follow the wiki;
-  production still follows that decision), 4104 and 1007 are not Watch blocks, and reads of
+  production follows the application as well, since 2027-01-01), 4104 and 1007 are not Watch blocks, and reads of
   4000-4006 at `updateSpawn` yield 0. The write rows of `spawnTime` and `despawnTime` follow
   the pages and are not verified.
 - **Scope of enforcement:** permissions apply only when a lifecycle stage is set. RefVm
