@@ -697,6 +697,7 @@ impl Translator<'_, '_> {
                 self.stack.push(value);
             }
             Operator::I32And => self.binary(|b, x, y| b.ins().band(x, y))?,
+            Operator::I32Or => self.binary(|b, x, y| b.ins().bor(x, y))?,
             Operator::I32Shl => self.binary(|b, x, y| b.ins().ishl(x, y))?,
             Operator::F32Eq => self.compare(FloatCC::Equal)?,
             Operator::F32Ne => self.compare(FloatCC::NotEqual)?,

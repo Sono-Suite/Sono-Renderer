@@ -51,7 +51,7 @@ pub(crate) fn divide_values(values: &[f64]) -> Result<f64> {
 }
 
 pub(crate) fn power_values(values: &[f64]) -> Result<f64> {
-    fold_single(values, |left, right| left.powf(right))
+    fold_single(values, power)
 }
 
 pub(crate) fn modulus_values(values: &[f64]) -> Result<f64> {
@@ -60,6 +60,92 @@ pub(crate) fn modulus_values(values: &[f64]) -> Result<f64> {
         .context("variadic function requires an argument")?;
     rest.iter().try_fold(watch_single(*first), |result, value| {
         mathematical_modulus(result, watch_single(*value)).map(watch_single)
+    })
+}
+
+/// `Power`: a NaN operand gives NaN, -1 raised to an infinity is NaN and a zero
+/// result is positive.
+pub(crate) fn power(base: f64, exponent: f64) -> f64 {
+    if base.is_nan() || exponent.is_nan() || (base == -1.0 && exponent.is_infinite()) {
+        return f64::NAN;
+    }
+    let result = base.powf(exponent);
+    if result == 0.0 {
+        0.0
+    } else {
+        result
+    }
+}
+
+/// A NaN operand is ignored; equal operands (including signed zeros) give the second.
+pub(crate) fn minimum(left: f64, right: f64) -> f64 {
+    if left < right || right.is_nan() {
+        left
+    } else {
+        right
+    }
+}
+
+/// As `minimum`, for the larger operand.
+pub(crate) fn maximum(left: f64, right: f64) -> f64 {
+    if left > right || right.is_nan() {
+        left
+    } else {
+        right
+    }
+}
+
+/// Upper bound first, then lower bound: NaN `value` gives `high`, inverted bounds
+/// give `low`.
+pub(crate) fn clamp(value: f64, low: f64, high: f64) -> f64 {
+    let upper = if high < value || value.is_nan() {
+        high
+    } else {
+        value
+    };
+    if upper < low || upper.is_nan() {
+        low
+    } else {
+        upper
+    }
+}
+
+/// `value` limited to [0, 1]; NaN becomes 1 and negative zero is kept.
+pub(crate) fn clamp_unit(value: f64) -> f64 {
+    let upper = if value > 1.0 || value.is_nan() {
+        1.0
+    } else {
+        value
+    };
+    if upper < 0.0 {
+        0.0
+    } else {
+        upper
+    }
+}
+
+/// `RemapClamped` limits the result, not the ratio, to the ordered output bounds.
+pub(crate) fn clamp_between(value: f64, first: f64, second: f64) -> f64 {
+    clamp(value, minimum(first, second), maximum(first, second))
+}
+
+/// `Radian`: a binary32 product with the binary32 constant.
+pub(crate) fn radians(value: f64) -> f64 {
+    value * f64::from(std::f32::consts::PI / 180.0)
+}
+
+/// `Degree`: a binary32 product with the binary32 constant.
+pub(crate) fn degrees(value: f64) -> f64 {
+    value * f64::from(57.295_78_f32)
+}
+
+/// `LifeScheduled` values are 32-bit integers: truncated, NaN 0, +Inf minimum.
+pub(crate) fn life_value(value: f64) -> f64 {
+    let value = value as f32;
+    f64::from(if value == f32::INFINITY {
+        i32::MIN
+    } else {
+        value as i32
     })
 }
 
@@ -107,10 +193,13 @@ pub(crate) fn ceil(value: f64) -> f64 {
     value.ceil()
 }
 
-/// Returns a nearest integer using Rust's current `f64::round` tie rule.
-/// Sonolus documents the nearest-integer result but does not specify ties.
+/// `Round`: halves to even, and both zeros give positive zero.
 pub(crate) fn round(value: f64) -> f64 {
-    value.round()
+    if value == 0.0 {
+        0.0
+    } else {
+        value.round_ties_even()
+    }
 }
 
 /// Returns the integer part of `value`, truncated toward zero.

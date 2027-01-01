@@ -1,3 +1,5 @@
+use crate::watch_numeric::clamp_unit;
+
 /// Evaluate the documented Sonolus easing families. The easings.net reference
 /// distinguishes its InOutBack and InOutElastic curves from simple half-curve
 /// composition. OutIn is composed from the listed Out and In curves; extrapolation
@@ -124,6 +126,164 @@ pub(crate) fn ease_curve(family: &str, direction: &str, value: f64) -> f64 {
             }
         }
         _ => unreachable!("direction validated by caller"),
+    }
+}
+
+/// The easing instructions of Sonolus 1.1.5: the input is clamped to [0, 1]
+/// (NaN is 1) and the curve is evaluated in binary32; only the transcendental
+/// functions and their argument use binary64. Particle properties use
+/// `ease_curve` instead.
+pub(crate) fn ease_instruction(family: &str, direction: &str, value: f64) -> f64 {
+    let x = clamp_unit(value) as f32;
+    f64::from(match family {
+        "Sine" => sine(direction, x),
+        "Quad" => powers(direction, 2, x),
+        "Cubic" => powers(direction, 3, x),
+        "Quart" => powers(direction, 4, x),
+        "Quint" => powers(direction, 5, x),
+        "Expo" => expo(direction, x),
+        "Circ" => circ(direction, x),
+        "Back" => back(direction, x),
+        "Elastic" => elastic(direction, x),
+        _ => unreachable!("family validated by caller"),
+    })
+}
+
+fn sin32(x: f32) -> f32 {
+    f64::from(x).sin() as f32
+}
+
+fn cos32(x: f32) -> f32 {
+    f64::from(x).cos() as f32
+}
+
+fn pow2(x: f32) -> f32 {
+    2.0_f64.powf(f64::from(x)) as f32
+}
+
+fn sine(direction: &str, x: f32) -> f32 {
+    let pi = std::f32::consts::PI;
+    match direction {
+        "In" => 1.0 - cos32(x * pi * 0.5),
+        "Out" => sin32(x * pi * 0.5),
+        "InOut" => (cos32(x * pi) - 1.0) * -0.5,
+        _ if x < 0.5 => sin32(x * pi) * 0.5,
+        _ => cos32((x - 0.5) * pi) * -0.5 + 1.0,
+    }
+}
+
+/// Quad, Cubic, Quart and Quint, multiplying one factor at a time.
+fn powers(direction: &str, degree: u32, x: f32) -> f32 {
+    let times = |start: f32, factor: f32| (1..degree).fold(start, |acc, _| acc * factor);
+    match direction {
+        "In" => times(x, x),
+        "Out" => 1.0 - times(1.0 - x, 1.0 - x),
+        "InOut" if x < 0.5 => times((1u32 << (degree - 1)) as f32 * x, x),
+        "InOut" => {
+            let u = 2.0 - (x + x);
+            times(u, u) * -0.5 + 1.0
+        }
+        _ if x < 0.5 => {
+            let u = 1.0 - (x + x);
+            0.5 - times(u * 0.5, u)
+        }
+        _ => {
+            let u = (x + x) - 1.0;
+            times(u * 0.5, u) + 0.5
+        }
+    }
+}
+
+fn expo(direction: &str, x: f32) -> f32 {
+    match direction {
+        "In" if x == 0.0 => 0.0,
+        "In" => pow2(x * 10.0 - 10.0),
+        "Out" if x == 1.0 => 1.0,
+        "Out" => 1.0 - pow2(x * -10.0),
+        _ if x == 0.0 => 0.0,
+        _ if x == 1.0 => 1.0,
+        "InOut" if x < 0.5 => pow2(x * 20.0 - 10.0) * 0.5,
+        "InOut" => pow2(10.0 - x * 20.0) * -0.5 + 1.0,
+        _ if x < 0.5 => 0.5 - pow2(x * -20.0) * 0.5,
+        _ => pow2(x * 20.0 - 20.0) * 0.5 + 0.5,
+    }
+}
+
+fn circ(direction: &str, x: f32) -> f32 {
+    match direction {
+        "In" => 1.0 - (1.0 - x * x).sqrt(),
+        "Out" => (1.0 - (x - 1.0) * (x - 1.0)).sqrt(),
+        "InOut" if x < 0.5 => 0.5 - (x * -4.0 * x + 1.0).sqrt() * 0.5,
+        "InOut" => {
+            let u = 2.0 - (x + x);
+            (1.0 - u * u).sqrt() * 0.5 + 0.5
+        }
+        _ => {
+            let u = (x + x) - 1.0;
+            let root = (1.0 - u * u).sqrt();
+            if x < 0.5 {
+                root * 0.5
+            } else {
+                root * -0.5 + 1.0
+            }
+        }
+    }
+}
+
+/// InOut and OutIn use no additional 1.525 overshoot factor.
+fn back(direction: &str, x: f32) -> f32 {
+    const C1: f32 = 1.701_58;
+    const C3: f32 = 2.701_58;
+    const HIGH: f32 = 1.350_79;
+    const LOW: f32 = 0.850_79;
+    match direction {
+        "In" => C3 * x * x * x - C1 * x * x,
+        "Out" => {
+            let t = x - 1.0;
+            t * (t * (t * C3)) + 1.0 + t * (t * C1)
+        }
+        "InOut" if x < 0.5 => 10.806_32 * x * x * x - 3.403_16 * x * x,
+        "InOut" => {
+            let t = (x + x) - 2.0;
+            t * (t * (t * HIGH)) + 1.0 + t * (t * LOW)
+        }
+        _ => {
+            let t = (x + x) - 1.0;
+            let square = t * (t * LOW);
+            let signed = if x < 0.5 { square } else { -square };
+            t * (t * (t * HIGH)) + 0.5 + signed
+        }
+    }
+}
+
+fn elastic(direction: &str, x: f32) -> f32 {
+    if x == 0.0 {
+        return 0.0;
+    }
+    if x == 1.0 {
+        return 1.0;
+    }
+    // The sine of `(shifted * 2 * pi) / 3`, where `shifted` includes the phase.
+    let wave = |shifted: f32| sin32((shifted + shifted) * std::f32::consts::PI / 3.0);
+    match direction {
+        "In" => {
+            let s = x * 10.0;
+            -(pow2(s - 10.0) * wave(s - 10.75))
+        }
+        "Out" => wave(x * 10.0 - 0.75) * pow2(x * -10.0) + 1.0,
+        "InOut" => {
+            let s = x * 20.0;
+            if x < 0.5 {
+                wave(s - 10.75) * pow2(s - 10.0) * -0.5
+            } else {
+                wave(s - 10.75) * pow2(10.0 - s) * 0.5 + 1.0
+            }
+        }
+        _ if x < 0.5 => pow2(x * -20.0) * 0.5 * wave(x * 20.0 - 0.75) + 0.5,
+        _ => {
+            let s = ((x + x) - 1.0) * 10.0;
+            0.5 - pow2(s - 10.0) * 0.5 * wave(s - 10.75)
+        }
     }
 }
 
@@ -258,7 +418,8 @@ mod easing_tests {
             }
             "Back" => {
                 const C1: f64 = 1.70158;
-                let c2 = C1 * 1.525;
+                // 1.1.5 InOutBack uses the In/Out overshoot, without a 1.525 factor.
+                let c2 = C1;
                 if x < 0.5 {
                     (2.0 * x).powi(2) * ((c2 + 1.0) * 2.0 * x - c2) / 2.0
                 } else {
@@ -271,11 +432,12 @@ mod easing_tests {
                 } else if x == 1.0 {
                     1.0
                 } else {
-                    let c5 = 2.0 * pi / 4.5;
+                    // 1.1.5 InOutElastic has period 3 and phase 10.75.
+                    let c5 = 2.0 * pi / 3.0;
                     if x < 0.5 {
-                        -((2.0_f64).powf(20.0 * x - 10.0) * ((20.0 * x - 11.125) * c5).sin()) / 2.0
+                        -((2.0_f64).powf(20.0 * x - 10.0) * ((20.0 * x - 10.75) * c5).sin()) / 2.0
                     } else {
-                        ((2.0_f64).powf(-20.0 * x + 10.0) * ((20.0 * x - 11.125) * c5).sin()) / 2.0
+                        ((2.0_f64).powf(-20.0 * x + 10.0) * ((20.0 * x - 10.75) * c5).sin()) / 2.0
                             + 1.0
                     }
                 }
@@ -342,10 +504,21 @@ mod easing_tests {
         let nodes: Vec<EngineNode> = serde_json::from_value(Value::Array(encoded_nodes)).unwrap();
         let mut vm = WatchVm::new(&nodes);
         for (node, family, direction, input) in cases {
-            let expected = f64::from(reference(family, direction, input) as f32);
+            // The instructions evaluate in binary32; exact equality with the
+            // Testing VM is covered by its conformance sweep.
+            // 1.1.5 OutInExpo takes the upper curve from 0.5, which starts at
+            // 2^-10 / 2 above the midpoint.
+            // 1.1.5 OutInElastic likewise starts its upper curve 2^-10 / 4 below it.
+            let expected = if (family, direction, input) == ("Elastic", "OutIn", 0.5) {
+                0.499_755_859_375
+            } else if (family, direction, input) == ("Expo", "OutIn", 0.5) {
+                0.500_488_281_25
+            } else {
+                reference(family, direction, input)
+            };
             let actual = vm.execute(node).unwrap();
             assert!(
-                actual == expected,
+                (actual - expected).abs() <= 1e-6,
                 "Ease{direction}{family}({input}) produced {actual}, binary32 reference gives {expected}"
             );
         }
@@ -391,7 +564,7 @@ mod easing_tests {
                 let mut vm = WatchVm::new(&nodes);
                 let result = vm.execute(2).unwrap();
                 let expected = reference(family, direction, 0.0);
-                assert_eq!(result, expected, "{name} result");
+                assert!((result - expected).abs() <= 1e-6, "{name} result");
                 assert!(
                     matches!(
                         vm.debug_events.as_slice(),

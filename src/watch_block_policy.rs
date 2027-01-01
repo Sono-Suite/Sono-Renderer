@@ -21,19 +21,17 @@ pub(crate) fn watch_block_write_allowed(block: i64, stage: Option<u8>) -> Option
         | 2001
         | 2003..=2005
         | 4001
-        | 4005..=4006
+        | 4004..=4006
         | 4101
-        | 4104..=4106
+        | 4105..=4106
         | 5000..=5001 => stage.map(|stage| stage == preprocess),
         // Preprocess and sequential-update blocks.
         1002..=1004 | 2000 | 4002 | 4102 => {
             stage.map(|stage| stage == preprocess || stage == update_sequential)
         }
-        // Entity Memory and Entity Input are writable whenever the active entity
-        // index is >= 0 (i.e. all entity callbacks, but not the global updateSpawn
-        // callback). Entity Input (4004) follows the official wiki write table; the
-        // Testing VM uses the same rule as the independent semantic reference.
-        4000 | 4004 => stage.map(|stage| stage != update_spawn),
+        // Entity Memory is writable whenever an entity is active, which is every
+        // callback but the global updateSpawn.
+        4000 => stage.map(|stage| stage != update_spawn),
         // Temporary Memory is writable throughout the complete Watch
         // lifecycle, including updateSpawn.
         10000 => Some(true),
@@ -68,7 +66,6 @@ pub(crate) fn watch_block_name(block: i64) -> Option<&'static str> {
         4101 => "Entity Data Array",
         4102 => "Entity Shared Memory Array",
         4103 => "Entity Info Array",
-        4104 => "Entity Score Array",
         4105 => "Entity Life Array",
         5000 => "Archetype Life",
         5001 => "Archetype Score",
@@ -119,24 +116,12 @@ mod tests {
             (4001, &[Preprocess as u8]),
             (4002, &[Preprocess as u8, UpdateSequential as u8]),
             (4003, &[]),
-            (
-                4004,
-                &[
-                    Preprocess as u8,
-                    SpawnTime as u8,
-                    DespawnTime as u8,
-                    Initialize as u8,
-                    UpdateSequential as u8,
-                    UpdateParallel as u8,
-                    Terminate as u8,
-                ],
-            ),
+            (4004, &[Preprocess as u8]),
             (4005, &[Preprocess as u8]),
             (4006, &[Preprocess as u8]),
             (4101, &[Preprocess as u8]),
             (4102, &[Preprocess as u8, UpdateSequential as u8]),
             (4103, &[]),
-            (4104, &[Preprocess as u8]),
             (4105, &[Preprocess as u8]),
             (5000, &[Preprocess as u8]),
             (5001, &[Preprocess as u8]),

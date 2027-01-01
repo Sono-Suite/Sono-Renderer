@@ -153,8 +153,10 @@ jobs:
         run: |
           cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib emits_live_execution_parity_test_module
           cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib emits_findings_parity_test_module
+          cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib emits_sweep_parity_test_module
           node web/scripts/watch-jit-parity-run.mjs --require
           node web/scripts/watch-jit-findings-run.mjs --require
+          node web/scripts/watch-jit-sweep-run.mjs --require
           cargo test --locked --test reference_vm_oracle findings_jit_manifest_matches_testing_vm
 
   docs-validation:
@@ -437,8 +439,10 @@ jobs:
         run: |
           cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib emits_live_execution_parity_test_module
           cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib emits_findings_parity_test_module
+          cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib emits_sweep_parity_test_module
           node web/scripts/watch-jit-parity-run.mjs --require
           node web/scripts/watch-jit-findings-run.mjs --require
+          node web/scripts/watch-jit-sweep-run.mjs --require
           cargo test --locked --test reference_vm_oracle findings_jit_manifest_matches_testing_vm
 
   browser-renderer-wasm:

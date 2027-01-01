@@ -35,14 +35,14 @@ mod watch_block_write_tests {
         .unwrap();
         let mut vm = WatchVm::new(&nodes);
 
-        // Entity Input is writable in every callback stage except updateSpawn.
+        // Entity Input is writable only during preprocessing.
         vm.memory.set(4004, 0, -1.0);
-        vm.context.lifecycle_stage = Some(LifecycleStage::UpdateSequential as u8);
+        vm.context.lifecycle_stage = Some(LifecycleStage::Preprocess as u8);
         assert_eq!(vm.execute(3).unwrap(), 5.5);
         assert_eq!(vm.memory.get(4004, 0), 5.5);
 
         vm.memory.set(4004, 0, -1.0);
-        vm.context.lifecycle_stage = Some(LifecycleStage::UpdateSpawn as u8);
+        vm.context.lifecycle_stage = Some(LifecycleStage::UpdateSequential as u8);
         assert_eq!(vm.execute(3).unwrap(), 5.5);
         assert_eq!(vm.memory.get(4004, 0), -1.0);
     }

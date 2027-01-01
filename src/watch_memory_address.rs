@@ -2,130 +2,120 @@
 //!
 //! The desktop and browser VMs operate on the same Watch graph semantics, so
 //! these conversions live in one module rather than drifting in copied runtime
-//! implementations. Their edge behavior is an implementation policy pending
-//! official-client comparison; centralization does not claim those cases are
-//! fully specified or conformant.
+//! implementations. They follow the Testing VM (`tests/reference_vm`).
 
-use anyhow::{bail, Result};
+/// Slots of Temporary Memory.
+pub(crate) const TEMPORARY_SLOTS: usize = 4096;
 
-const I64_UPPER_BOUND_EXCLUSIVE: f64 = 9_223_372_036_854_775_808.0;
-
-pub(crate) fn integer(value: f64, label: &str) -> Result<i64> {
-    if !value.is_finite()
-        || value.fract() != 0.0
-        || value < i64::MIN as f64
-        // `i64::MAX as f64` rounds up to 2^63, so use an exclusive upper
-        // bound to prevent a saturating float-to-int cast from accepting it.
-        || value >= I64_UPPER_BOUND_EXCLUSIVE
-    {
-        bail!("{label} must be a finite integer, got {value}");
+/// The Watch block a memory instruction addresses. The id must equal a block id
+/// exactly; every other value addresses nothing.
+pub(crate) fn watch_block(value: f64) -> Option<i64> {
+    if !(1000.0..=10000.0).contains(&value) {
+        return None;
     }
-    Ok(value as i64)
+    let block = value as i64;
+    (block as f64 == value
+        && matches!(
+            block,
+            1000..=1006 | 2000..=2005 | 3000 | 4000..=4006 | 4101..=4103 | 4105..=4106
+                | 5000..=5001 | 10000
+        ))
+    .then_some(block)
 }
 
-pub(crate) fn watch_memory_index(block: i64, value: f64) -> Result<Option<usize>> {
-    if matches!(block, 4000..=4002) && value.is_finite() && value < 0.0 {
-        return Ok(None);
+/// Index, offset, stride and length operands: truncated toward zero and saturated
+/// to 32 bits. NaN is 0 and positive infinity is the minimum integer.
+pub(crate) fn to_index(value: f64) -> i32 {
+    if value == f64::INFINITY {
+        i32::MIN
+    } else {
+        value as i32
     }
-    index_of(value).map(Some)
 }
 
-/// Resolve the documented row/stride expression used by shifted Watch memory
-/// operations. Address validation remains the responsibility of each VM's
-/// block-aware memory path.
-pub(crate) fn shifted_index(x: f64, y: f64, stride: f64) -> f64 {
-    x + y * stride
-}
-
-pub(crate) fn index_of(value: f64) -> Result<usize> {
-    let upper_bound_exclusive = (usize::MAX as u128 + 1) as f64;
-    if !value.is_finite() || value.fract() != 0.0 || value < 0.0 || value >= upper_bound_exclusive {
-        bail!("memory index must be a finite non-negative integer, got {value}");
+/// Slot count of the blocks whose size does not depend on level or engine data.
+pub(crate) fn fixed_block_len(block: i64) -> Option<usize> {
+    match block {
+        10000 => Some(TEMPORARY_SLOTS),
+        4003 | 4004 => Some(3),
+        4005 => Some(1),
+        4006 => Some(4),
+        _ => None,
     }
-    Ok(value as usize)
 }
 
-/// Resolve the two-cell pointer pair used by `GetPointed` and pointed writes.
-///
-/// Sonolus documents the pointer representation as `Get(id, index)` for the
-/// target block and `Get(id, index + 1) + offset` for the target index. The
-/// supplied reader preserves each VM's memory backend while this address
-/// resolution remains shared across native and browser runtimes.
-pub(crate) fn pointed_values(
-    block_value: f64,
-    index_value: f64,
+/// The slot of `block` named by `index`, if the block has such a slot.
+pub(crate) fn watch_slot(block: i64, index: i32) -> Option<usize> {
+    let slot = usize::try_from(index).ok()?;
+    fixed_block_len(block)
+        .is_none_or(|length| slot < length)
+        .then_some(slot)
+}
+
+/// The cell named by a block operand and an index.
+pub(crate) fn watch_cell(block: f64, index: i32) -> Option<(i64, usize)> {
+    let block = watch_block(block)?;
+    watch_slot(block, index).map(|slot| (block, slot))
+}
+
+/// The row/stride expression of shifted memory operations, with 32-bit wrapping.
+pub(crate) fn shifted_index(x: f64, y: f64, stride: f64) -> i32 {
+    to_index(x).wrapping_add(to_index(y).wrapping_mul(to_index(stride)))
+}
+
+/// The cell of a pointed operation: slot `pointer` holds the block, the next slot
+/// the base index, and `offset` is added to the base with 32-bit wrapping.
+pub(crate) fn pointed_cell(
+    block: f64,
+    pointer: f64,
     offset: f64,
-    mut read: impl FnMut(i64, usize) -> f64,
-) -> (f64, f64) {
-    let base_block = integer(block_value, "block id").ok();
-    let first_slot = index_of(index_value).ok();
-    let pointed_block_value = match (base_block, first_slot) {
-        (Some(block), Some(slot)) => read(block, slot),
-        _ => 0.0,
-    };
-
-    let second_slot = index_of(index_value + 1.0).ok();
-    let pointer_value = match (base_block, second_slot) {
-        (Some(block), Some(slot)) => read(block, slot),
-        _ => 0.0,
-    };
-
-    (pointed_block_value, pointer_value + offset)
+    mut read: impl FnMut(Option<(i64, usize)>) -> f64,
+) -> Option<(i64, usize)> {
+    let pointer = to_index(pointer);
+    let target_block = read(watch_cell(block, pointer));
+    let base = read(watch_cell(block, pointer.wrapping_add(1)));
+    watch_cell(target_block, to_index(base).wrapping_add(to_index(offset)))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{index_of, integer, pointed_values, shifted_index};
+    use super::{pointed_cell, shifted_index, to_index, watch_block, watch_cell};
 
     #[test]
-    fn shifted_index_multiplies_row_by_stride_before_adding_column() {
-        assert_eq!(shifted_index(1.0, 2.0, 3.0), 7.0);
-        assert_eq!(shifted_index(0.0, 1.0, -1.0), -1.0);
+    fn shifted_index_truncates_each_operand_and_wraps() {
+        assert_eq!(shifted_index(1.0, 2.0, 3.0), 7);
+        assert_eq!(shifted_index(0.5, 1.5, -1.5), -1);
+        assert_eq!(shifted_index(f64::from(i32::MAX), 1.0, 1.0), i32::MIN);
     }
 
     #[test]
-    fn integer_rejects_the_exclusive_i64_upper_bound_without_saturating() {
-        const UPPER: f64 = 9_223_372_036_854_775_808.0;
-        assert_eq!(integer(-UPPER, "block id").unwrap(), i64::MIN);
-        assert!(integer(UPPER, "block id").is_err());
-        assert!(integer(-UPPER - 2048.0, "block id").is_err());
-
-        let largest_representable_below_upper = f64::from_bits(UPPER.to_bits() - 1);
-        assert_eq!(
-            integer(largest_representable_below_upper, "block id").unwrap(),
-            largest_representable_below_upper as i64
-        );
+    fn index_and_block_conversions_follow_the_testing_vm() {
+        assert_eq!(to_index(f64::INFINITY), i32::MIN);
+        assert_eq!(to_index(f64::NEG_INFINITY), i32::MIN);
+        assert_eq!(to_index(f64::NAN), 0);
+        assert_eq!(to_index(-1.9), -1);
+        assert_eq!(watch_block(10000.0), Some(10000));
+        for value in [10000.5, 1007.0, 4100.0, 4104.0, f64::NAN] {
+            assert_eq!(watch_block(value), None, "{value}");
+        }
+        assert_eq!(watch_cell(10000.0, 4096), None);
+        assert_eq!(watch_cell(4006.0, 3), Some((4006, 3)));
+        assert_eq!(watch_cell(4006.0, 4), None);
     }
 
     #[test]
-    fn index_of_rejects_the_exclusive_usize_upper_bound_without_saturating() {
-        let upper_bound_exclusive = (usize::MAX as u128 + 1) as f64;
-        assert!(index_of(upper_bound_exclusive).is_err());
-
-        let largest_representable_integer_below_upper = if usize::BITS == 64 {
-            upper_bound_exclusive - 2048.0
-        } else {
-            usize::MAX as f64
-        };
-        assert_eq!(
-            index_of(largest_representable_integer_below_upper).unwrap(),
-            largest_representable_integer_below_upper as usize
-        );
-    }
-
-    #[test]
-    fn pointed_values_reads_adjacent_pointer_cells_and_adds_offset() {
+    fn pointed_cell_reads_adjacent_pointer_cells_and_adds_offset() {
         let mut reads = Vec::new();
-        let values = pointed_values(10000.0, 4.0, -2.0, |block, index| {
-            reads.push((block, index));
-            match (block, index) {
-                (10000, 4) => 2000.0,
-                (10000, 5) => 6.0,
+        let cell = pointed_cell(10000.0, 4.0, -2.0, |cell| {
+            reads.push(cell);
+            match cell {
+                Some((10000, 4)) => 2000.0,
+                Some((10000, 5)) => 6.0,
                 _ => 0.0,
             }
         });
 
-        assert_eq!(values, (2000.0, 4.0));
-        assert_eq!(reads, [(10000, 4), (10000, 5)]);
+        assert_eq!(cell, Some((2000, 4)));
+        assert_eq!(reads, [Some((10000, 4)), Some((10000, 5))]);
     }
 }

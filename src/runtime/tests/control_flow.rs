@@ -314,12 +314,14 @@ mod watch_control_flow_tests {
             {"func": "If", "args": [6, 9, 10]},
             {"func": "Execute", "args": [4, 11]},
             {"func": "While", "args": [12]},
-            {"func": "Get", "args": [0, 1]}
+            {"func": "Get", "args": [0, 1]},
+            {"func": "Block", "args": [13]}
         ]))
         .unwrap();
         let mut vm = WatchVm::new(&nodes);
 
-        assert_eq!(vm.execute(13).unwrap(), 99.0);
+        // Only a Block is a Break level, so the loop is left through one.
+        assert_eq!(vm.execute(15).unwrap(), 99.0);
         assert_eq!(vm.memory.get(10000, 0), 3.0);
         assert_eq!(vm.execute(14).unwrap(), 3.0);
         assert!(matches!(
@@ -353,12 +355,13 @@ mod watch_control_flow_tests {
         let nodes: Vec<EngineNode> = serde_json::from_value(json!([
             {"value": 1.0}, {"value": 1.0}, {"value": 73.0},
             {"func": "Break", "args": [1, 2]},
-            {"func": "While", "args": [0, 3]}
+            {"func": "While", "args": [0, 3]},
+            {"func": "Block", "args": [4]}
         ]))
         .unwrap();
         let mut vm = WatchVm::new(&nodes);
 
-        assert_eq!(vm.execute(4).unwrap(), 73.0);
+        assert_eq!(vm.execute(5).unwrap(), 73.0);
     }
 
     #[test]
@@ -488,7 +491,8 @@ mod watch_scheduled_life_tests {
         .unwrap();
         let mut vm = WatchVm::new(&nodes);
         vm.context.lifecycle_stage = Some(4);
-        assert!(format!("{:#}", vm.execute(5).unwrap_err()).contains("preprocessing"));
+        // Outside preprocessing the operands run and the request is dropped.
+        assert_eq!(vm.execute(5).unwrap(), 0.0);
         assert_eq!(vm.memory.get(5000, 0), 0.0);
         assert!(vm.scheduled_life_changes.is_empty());
     }
@@ -722,27 +726,29 @@ mod watch_block_break_tests {
     }
 
     #[test]
-    fn while_and_do_while_catch_breaks_from_their_conditions_or_bodies() {
+    fn break_leaves_the_block_around_a_loop_from_its_condition_or_body() {
         let while_nodes: Vec<EngineNode> = serde_json::from_value(json!([
             {"value": 1.0}, {"value": 31.0}, {"func": "Break", "args": [0, 1]},
             {"func": "DebugPause", "args": []},
-            {"func": "While", "args": [2, 3]}
+            {"func": "While", "args": [2, 3]},
+            {"func": "Block", "args": [4]}
         ]))
         .unwrap();
         let mut while_vm = WatchVm::new(&while_nodes);
 
-        assert_eq!(while_vm.execute(4).unwrap(), 31.0);
+        assert_eq!(while_vm.execute(5).unwrap(), 31.0);
         assert!(while_vm.debug_events.is_empty());
 
         let do_while_nodes: Vec<EngineNode> = serde_json::from_value(json!([
             {"value": 1.0}, {"value": 47.0}, {"func": "Break", "args": [0, 1]},
             {"func": "DebugLog", "args": [1]},
-            {"func": "DoWhile", "args": [3, 2]}
+            {"func": "DoWhile", "args": [3, 2]},
+            {"func": "Block", "args": [4]}
         ]))
         .unwrap();
         let mut do_while_vm = WatchVm::new(&do_while_nodes);
 
-        assert_eq!(do_while_vm.execute(4).unwrap(), 47.0);
+        assert_eq!(do_while_vm.execute(5).unwrap(), 47.0);
         assert!(matches!(
             do_while_vm.debug_events.as_slice(),
             [DebugEvent::Log { value, .. }] if *value == 47.0
@@ -762,10 +768,10 @@ mod watch_block_break_tests {
         let mut vm = WatchVm::new(&nodes);
 
         assert!(vm.execute(2).is_err(), "the malformed body must fail");
-        let error = vm.execute(5).unwrap_err();
-        assert!(
-            format!("{error:#}").contains("Break executed outside a Block"),
-            "a failed Block body must not leak its active depth: {error:#}"
+        assert_eq!(
+            vm.execute(5).unwrap(),
+            42.0,
+            "a failed Block body must not leak its depth: this Break leaves nothing"
         );
     }
 

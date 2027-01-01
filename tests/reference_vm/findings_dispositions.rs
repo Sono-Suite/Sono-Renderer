@@ -72,12 +72,7 @@ fn ease_case(
 
 /// Interpreter mismatches that are known and not yet corrected (finding, case).
 /// Empty means the interpreter agrees with every executable expectation.
-const KNOWN_INTERPRETER_DISCREPANCIES: &[(&str, &str)] = &[
-    // Production reads the old value before the value operand runs; 1.1.5 reads it after.
-    ("B4-DV5", "set_add_reads_old_value_after_value_operand"),
-    // Production errors on a Break with no enclosing Block; 1.1.5 ignores it.
-    ("B6-BR", "break_leaves_the_enclosing_block_not_the_loop"),
-];
+const KNOWN_INTERPRETER_DISCREPANCIES: &[(&str, &str)] = &[];
 
 /// Findings whose divergent backend cannot run from this crate. Recorded with the
 /// reason; these are not evidence that the backend is correct or incorrect.

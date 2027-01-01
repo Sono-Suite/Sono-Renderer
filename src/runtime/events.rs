@@ -166,6 +166,8 @@ impl DebugEvent {
 pub struct ParticleEffectState {
     pub(super) next_instance_id: i64,
     pub(super) instances: BTreeMap<i64, ParticleEffectInstance>,
+    /// The random handle the engine holds (its bits), to the host's instance id.
+    pub(super) handles: BTreeMap<u32, i64>,
 }
 
 impl ParticleEffectState {

@@ -1,6 +1,6 @@
-use super::{VmContext, TEMPORARY_MEMORY_BLOCK, TEMPORARY_MEMORY_SLOTS};
-use crate::watch_memory_address::shifted_index;
-use anyhow::{bail, Context, Result};
+use super::VmContext;
+use crate::watch_numeric::watch_single;
+use anyhow::{bail, Result};
 
 /// Validate the required numeric level fields for Sonolus' automatic timing
 /// archetypes before import defaults can turn absent fields into zeroes.
@@ -51,6 +51,7 @@ pub(crate) fn build_bpm_map(
 }
 
 impl VmContext {
+    /// Scaled time from the change active at `time`; with none, `time` itself.
     pub fn scaled_time(&self, time: f64) -> Result<f64> {
         let (anchor_time, anchor_scaled) = self
             .time_map
@@ -58,8 +59,7 @@ impl VmContext {
             .rev()
             .find(|(at, _)| *at <= time)
             .copied()
-            .or_else(|| self.time_map.first().copied())
-            .context("scaled-time conversion requires a configured time map")?;
+            .unwrap_or((0.0, 0.0));
         Ok(anchor_scaled + (time - anchor_time) * self.time_to_timescale(time)?)
     }
     pub fn time_to_timescale(&self, time: f64) -> Result<f64> {
@@ -81,14 +81,10 @@ impl VmContext {
             .unwrap_or(0.0))
     }
     pub(super) fn time_to_starting_scaled_time(&self, time: f64) -> Result<f64> {
-        let starting_time = self
-            .timescale_map
-            .iter()
-            .rev()
-            .find(|(at, _)| *at <= time)
-            .map(|(at, _)| *at)
-            .unwrap_or(0.0);
-        self.scaled_time(starting_time)
+        match self.timescale_map.iter().rev().find(|(at, _)| *at <= time) {
+            Some((at, _)) => self.scaled_time(*at),
+            None => Ok(0.0),
+        }
     }
     /// Build the time-keyed scale and integrated scaled-time maps from the
     /// standard beat-valued level entities. This transformation is shared by
@@ -104,7 +100,11 @@ impl VmContext {
                     "#TIMESCALE_CHANGE entity {entity_id} has invalid beat/timescale ({beat}, {scale})"
                 );
             }
-            converted.push((self.beat_to_time(beat)?, scale, entity_id));
+            converted.push((
+                self.level_beat_to_time(watch_single(beat))?,
+                watch_single(scale),
+                entity_id,
+            ));
         }
         converted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
         let timescale_map = converted
@@ -112,72 +112,57 @@ impl VmContext {
             .map(|(time, scale, _)| (*time, *scale))
             .collect::<Vec<_>>();
 
-        // Scaled time is the integral of the active timescale from time zero.
-        // Keep zero as an anchor so both positive and negative timestamps have
-        // a defined, deterministic value.
-        let scale_at_zero = timescale_map
-            .iter()
-            .rev()
-            .find(|(time, _)| *time <= 0.0)
-            .map(|(_, scale)| *scale)
-            .unwrap_or(1.0);
-        let mut points: Vec<(f64, f64)> = vec![(0.0, 0.0)];
-        let mut cursor_time = 0.0;
-        let mut cursor_scaled = 0.0;
-        let mut scale = scale_at_zero;
-        for (time, next_scale, _) in converted.iter().filter(|(time, _, _)| *time > 0.0) {
-            cursor_scaled += (*time - cursor_time) * scale;
-            points.push((*time, cursor_scaled));
-            cursor_time = *time;
-            scale = *next_scale;
+        // Scaled time starts at the first change's own time and integrates the
+        // scale of each change from there.
+        let mut points: Vec<(f64, f64)> = Vec::with_capacity(timescale_map.len());
+        let mut previous: Option<(f64, f64, f64)> = None;
+        for &(time, scale) in &timescale_map {
+            let scaled =
+                previous.map_or(time, |(at, factor, scaled)| scaled + factor * (time - at));
+            previous = Some((time, scale, scaled));
+            points.push((time, scaled));
         }
-        cursor_time = 0.0;
-        cursor_scaled = 0.0;
-        for (time, scale_before, _) in converted.iter().rev().filter(|(time, _, _)| *time < 0.0) {
-            cursor_scaled -= (cursor_time - *time) * *scale_before;
-            points.push((*time, cursor_scaled));
-            cursor_time = *time;
-        }
-        points.sort_by(|a, b| a.0.total_cmp(&b.0));
         Ok((points, timescale_map))
     }
-    pub(crate) fn beat_to_time(&self, beat: f64) -> Result<f64> {
-        if self.bpm_map.is_empty() {
-            bail!("beat conversion requires a configured BPM map");
-        }
-        let mut elapsed = 0.0;
-        let mut previous_beat = self.bpm_map[0].0;
-        let mut bpm = self.bpm_map[0].1;
-        for (next_beat, next_bpm) in self.bpm_map.iter().copied().skip(1) {
-            if beat <= next_beat {
-                return Ok(elapsed + (beat - previous_beat) * 60.0 / bpm);
+    /// (start beat, BPM, start time) of the change active at `beat`, or zeros.
+    /// Start times accumulate from 0 at the first change.
+    fn bpm_change_at(&self, beat: f64) -> (f64, f64, f64) {
+        let mut found = (0.0, 0.0, 0.0);
+        let mut previous: Option<(f64, f64, f64)> = None;
+        for &(start, bpm) in &self.bpm_map {
+            let (start, bpm) = (watch_single(start), watch_single(bpm));
+            let time = previous.map_or(0.0, |(before, per_minute, time)| {
+                time + watch_single(start - before) * (60.0 / per_minute)
+            });
+            previous = Some((start, bpm, time));
+            if start <= beat {
+                found = (start, bpm, time);
             }
-            elapsed += (next_beat - previous_beat) * 60.0 / bpm;
-            previous_beat = next_beat;
-            bpm = next_bpm;
         }
-        Ok(elapsed + (beat - previous_beat) * 60.0 / bpm)
+        found
+    }
+    /// With no change at or before `beat` the BPM is zero, so the result is not
+    /// finite.
+    pub(crate) fn beat_to_time(&self, beat: f64) -> Result<f64> {
+        let (start, bpm, time) = self.bpm_change_at(beat);
+        Ok(watch_single(beat - start) * 60.0 / bpm + time)
     }
     pub(super) fn beat_to_starting_time(&self, beat: f64) -> Result<f64> {
-        let starting_beat = self
-            .bpm_map
-            .iter()
-            .rev()
-            .find(|(at, _)| *at <= beat)
-            .or_else(|| self.bpm_map.first())
-            .map(|(at, _)| *at)
-            .context("beat conversion requires a configured BPM map")?;
-        self.beat_to_time(starting_beat)
+        Ok(self.bpm_change_at(beat).2)
     }
-    /// The BPM change at or before `beat`. Before the first change, or with none,
-    /// Sonolus 1.1.5 yields a zeroed change, so both queries below return 0.
-    fn bpm_change_at(&self, beat: f64) -> (f64, f64) {
-        self.bpm_map
-            .iter()
-            .rev()
-            .find(|(at, _)| *at <= beat)
-            .copied()
-            .unwrap_or((0.0, 0.0))
+    /// The time of a level's time-scale change. A change placed before the first
+    /// BPM change is extrapolated at the first BPM, so that the host maps stay
+    /// finite.
+    fn level_beat_to_time(&self, beat: f64) -> Result<f64> {
+        let Some(&(first_beat, first_bpm)) = self.bpm_map.first() else {
+            bail!("beat conversion requires a configured BPM map");
+        };
+        if beat < watch_single(first_beat) {
+            return Ok(
+                watch_single(beat - watch_single(first_beat)) * 60.0 / watch_single(first_bpm)
+            );
+        }
+        self.beat_to_time(beat)
     }
     pub(super) fn beat_to_starting_beat(&self, beat: f64) -> Result<f64> {
         Ok(self.bpm_change_at(beat).0)
@@ -185,138 +170,4 @@ impl VmContext {
     pub(super) fn bpm_at_beat(&self, beat: f64) -> Result<f64> {
         Ok(self.bpm_change_at(beat).1)
     }
-}
-
-pub(crate) fn temporary_memory_floor(nodes: &[crate::watch::EngineNode]) -> usize {
-    fn constant_argument(
-        nodes: &[crate::watch::EngineNode],
-        node: &crate::watch::EngineNode,
-        argument: usize,
-    ) -> Option<f64> {
-        let child = node.args.get(argument)?.as_u64()? as usize;
-        nodes.get(child)?.value.as_ref()?.as_f64()
-    }
-
-    fn reserve_range(
-        floor: &mut usize,
-        block: Option<f64>,
-        start: Option<f64>,
-        count: Option<f64>,
-    ) {
-        let Some(block) = block else {
-            *floor = TEMPORARY_MEMORY_SLOTS;
-            return;
-        };
-        if block != TEMPORARY_MEMORY_BLOCK as f64 {
-            return;
-        }
-        let Some(start) =
-            start.filter(|value| value.is_finite() && value.fract() == 0.0 && *value >= 0.0)
-        else {
-            *floor = TEMPORARY_MEMORY_SLOTS;
-            return;
-        };
-        let Some(count) =
-            count.filter(|value| value.is_finite() && value.fract() == 0.0 && *value >= 0.0)
-        else {
-            *floor = TEMPORARY_MEMORY_SLOTS;
-            return;
-        };
-        let end = (start as usize)
-            .saturating_add(count as usize)
-            .min(TEMPORARY_MEMORY_SLOTS);
-        *floor = (*floor).max(end);
-    }
-
-    let mut floor = 0;
-    for node in nodes {
-        let Some(name) = node.func.as_deref() else {
-            continue;
-        };
-        match name {
-            "Get" | "GetPointed" => {
-                if name == "GetPointed" {
-                    floor = TEMPORARY_MEMORY_SLOTS;
-                } else {
-                    reserve_range(
-                        &mut floor,
-                        constant_argument(nodes, node, 0),
-                        constant_argument(nodes, node, 1),
-                        Some(1.0),
-                    );
-                }
-            }
-            "Set" | "SetAdd" | "SetSubtract" | "SetMultiply" | "SetDivide" | "SetMod"
-            | "SetRem" | "SetPower" | "IncrementPost" | "IncrementPre" | "DecrementPost"
-            | "DecrementPre" => reserve_range(
-                &mut floor,
-                constant_argument(nodes, node, 0),
-                constant_argument(nodes, node, 1),
-                Some(1.0),
-            ),
-            "GetShifted" => {
-                let slot = match (
-                    constant_argument(nodes, node, 1),
-                    constant_argument(nodes, node, 2),
-                    constant_argument(nodes, node, 3),
-                ) {
-                    (Some(x), Some(y), Some(stride)) => Some(shifted_index(x, y, stride)),
-                    _ => None,
-                };
-                reserve_range(
-                    &mut floor,
-                    constant_argument(nodes, node, 0),
-                    slot,
-                    Some(1.0),
-                );
-            }
-            "SetShifted" | "SetAddShifted" | "SetSubtractShifted" | "SetMultiplyShifted"
-            | "SetDivideShifted" | "SetModShifted" | "SetRemShifted" | "SetPowerShifted" => {
-                let slot = match (
-                    constant_argument(nodes, node, 1),
-                    constant_argument(nodes, node, 2),
-                    constant_argument(nodes, node, 3),
-                ) {
-                    (Some(x), Some(y), Some(stride)) => Some(shifted_index(x, y, stride)),
-                    _ => None,
-                };
-                reserve_range(
-                    &mut floor,
-                    constant_argument(nodes, node, 0),
-                    slot,
-                    Some(1.0),
-                );
-            }
-            "SetPointed"
-            | "SetAddPointed"
-            | "SetSubtractPointed"
-            | "SetMultiplyPointed"
-            | "SetDividePointed"
-            | "SetModPointed"
-            | "SetRemPointed"
-            | "SetPowerPointed"
-            | "IncrementPostPointed"
-            | "IncrementPrePointed"
-            | "DecrementPostPointed"
-            | "DecrementPrePointed" => {
-                floor = TEMPORARY_MEMORY_SLOTS;
-            }
-            "Copy" => {
-                reserve_range(
-                    &mut floor,
-                    constant_argument(nodes, node, 0),
-                    constant_argument(nodes, node, 1),
-                    constant_argument(nodes, node, 4),
-                );
-                reserve_range(
-                    &mut floor,
-                    constant_argument(nodes, node, 2),
-                    constant_argument(nodes, node, 3),
-                    constant_argument(nodes, node, 4),
-                );
-            }
-            _ => {}
-        }
-    }
-    floor.min(TEMPORARY_MEMORY_SLOTS)
 }

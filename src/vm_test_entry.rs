@@ -94,6 +94,27 @@ pub fn run_sono_gcc(
     }
 }
 
+/// Hand `run` a VM for `nodes` using the compiled graph, and with `native`
+/// also a Sono-GCC program for `entry`. The harness configures the VM and reads
+/// its results.
+pub fn with_backend<R>(
+    nodes: &[EngineNode],
+    entry: usize,
+    native: bool,
+    run: impl FnOnce(&mut WatchVm<'_>) -> R,
+) -> R {
+    let program = native
+        .then(|| compile_program(nodes, &[entry]).ok())
+        .flatten();
+    let graph = CompiledWatchGraph::compile(nodes);
+    let mut vm = WatchVm::new(nodes);
+    vm.set_compiled_graph(Some(&graph));
+    if let Some(program) = program {
+        vm.set_sono_gcc_program(Some(program));
+    }
+    run(&mut vm)
+}
+
 /// Compile the Sono-GCC program for `roots`. Experimental names are refused
 /// exactly as by `sono_gcc::precompile`.
 fn compile_program(nodes: &[EngineNode], roots: &[usize]) -> Result<Arc<SonoGccProgram>, String> {

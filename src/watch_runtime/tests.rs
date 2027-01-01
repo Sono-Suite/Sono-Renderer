@@ -195,15 +195,15 @@ mod ui_configuration_tests {
                 {"value":4000}, {"value":2}, {"func":"Set","args":[3,4,2]},
                 {"value":3}, {"value":999}, {"func":"Set","args":[3,6,7]},
                 {"func":"Get","args":[3,6]},
-                {"value":6000}, {"func":"Set","args":[10,2,9]},
+                {"value":2001}, {"func":"Set","args":[10,2,9]},
                 {"value":4001}, {"value":39}, {"func":"Get","args":[12,13]},
-                {"value":6001}, {"func":"Set","args":[15,2,14]},
+                {"value":2003}, {"func":"Set","args":[15,2,14]},
                 {"value":4001}, {"value":40},
                 {"func":"Set","args":[17,18,7]}, {"func":"Get","args":[17,18]},
-                {"value":6002}, {"func":"Set","args":[21,2,20]},
+                {"value":2004}, {"func":"Set","args":[21,2,20]},
                 {"value":4002}, {"value":39}, {"func":"Set","args":[23,24,2]},
                 {"value":40}, {"func":"Set","args":[23,26,7]},
-                {"func":"Get","args":[23,26]}, {"value":6003},
+                {"func":"Get","args":[23,26]}, {"value":2005},
                 {"func":"Set","args":[29,2,28]},
                 {"func":"Execute","args":[5,8,11,16,19,22,25,27,30]},
                 {"value":4002}, {"value":39}, {"func":"Get","args":[32,33]},
@@ -249,11 +249,11 @@ mod ui_configuration_tests {
                 entity_id as f64
             );
             assert_eq!(runtime.entities[entity_id].memory.get(4000, 3), 0.0);
-            assert_eq!(runtime.global_memory.get(6000, entity_id), 0.0);
-            assert_eq!(runtime.global_memory.get(6002, entity_id), 0.0);
-            assert_eq!(runtime.global_memory.get(6003, entity_id), 0.0);
+            assert_eq!(runtime.global_memory.get(2001, entity_id), 0.0);
+            assert_eq!(runtime.global_memory.get(2004, entity_id), 0.0);
+            assert_eq!(runtime.global_memory.get(2005, entity_id), 0.0);
             assert_eq!(
-                runtime.global_memory.get(6001, entity_id),
+                runtime.global_memory.get(2003, entity_id),
                 [11.0, 22.0][entity_id]
             );
         }
@@ -866,24 +866,32 @@ mod ui_configuration_tests {
             1,
             serde_json::json!([
                 {"value":7},
-                {"func":"PlayLooped","args":[0]}
+                {"func":"PlayLoopedScheduled","args":[0,0]}
             ]),
             5,
         );
-        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
-        runtime.set_profiling(true);
-        let report = runtime.frame(0.0).unwrap();
-        let ids: Vec<_> = report
-            .audio_events
-            .iter()
-            .filter_map(|event| match event {
-                AudioEffectEvent::StartLoop { instance_id, .. } => Some(*instance_id),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(ids, vec![0, 1, 2, 3, 4]);
-        assert_eq!(report.runtime_profile.parallel_batches, 0);
-        assert!(runtime.parallel_workers.is_none());
+        // Handles are draws from the shared generator, so callback order alone
+        // decides them: two runs agree and no two loops share one.
+        let run = || {
+            let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+            runtime.context.effect_clips.insert(7);
+            runtime.set_profiling(true);
+            let report = runtime.frame(0.0).unwrap();
+            assert_eq!(report.runtime_profile.parallel_batches, 0);
+            assert!(runtime.parallel_workers.is_none());
+            report
+                .scheduled_looped_effects
+                .iter()
+                .map(|effect| effect.instance_id)
+                .collect::<Vec<_>>()
+        };
+        let ids = run();
+        assert_eq!(ids.len(), 5);
+        assert_eq!(
+            ids.iter().collect::<std::collections::BTreeSet<_>>().len(),
+            5
+        );
+        assert_eq!(ids, run());
     }
 
     #[cfg(windows)]
@@ -1065,9 +1073,9 @@ mod standard_timescale_level_entity_tests {
         );
         assert_eq!(
             runtime.context.time_map,
-            vec![(-2.0, -1.0), (0.0, 0.0), (1.0, 0.5), (4.0, 6.5)]
+            vec![(-2.0, -2.0), (1.0, -0.5), (4.0, 5.5)]
         );
-        assert_eq!(runtime.context.scaled_time(3.0).unwrap(), 4.5);
+        assert_eq!(runtime.context.scaled_time(3.0).unwrap(), 3.5);
         assert_eq!(runtime.context.time_to_timescale(1.0).unwrap(), 2.0);
         assert_eq!(runtime.context.time_to_timescale(4.0).unwrap(), 0.25);
     }

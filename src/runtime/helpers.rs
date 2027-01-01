@@ -1,3 +1,5 @@
+use crate::watch_numeric::{single_add, single_divide, single_multiply, single_subtract};
+
 /// Match Sonolus v1.1.5 `RandomInteger` bound conversion:
 /// `+Inf` selects `0x80000000`; other values use a saturating truncation.
 pub(super) fn random_integer_bound(value: f64) -> i32 {
@@ -10,18 +12,6 @@ pub(super) fn random_integer_bound(value: f64) -> i32 {
         // Rust `f32 as i32` truncates toward zero and saturates to
         // `i32::MIN..=i32::MAX`, matching a saturating float-to-integer conversion.
         value as i32
-    }
-}
-
-pub(super) fn stack_integer(value: f64) -> i32 {
-    // Sonolus stores Stack values as binary32 and converts them with a
-    // saturating truncation toward zero;
-    // invalid/out-of-range inputs produce the signed integer indefinite value.
-    let value = value as f32;
-    if !value.is_finite() || value < i32::MIN as f32 || value >= 2_147_483_648.0_f32 {
-        i32::MIN
-    } else {
-        value.trunc() as i32
     }
 }
 
@@ -52,22 +42,28 @@ pub(super) fn approximate_operation_warning(name: &str) -> Option<(&'static str,
     }
 }
 
+/// Index of the last key at or before `key`; none for a NaN query.
+pub(super) fn last_key_at_or_before(events: &[(f64, f64)], key: f64) -> Option<usize> {
+    events.iter().rposition(|&(k, _)| k <= key)
+}
+
+/// Linear interpolation in binary32; before the first key (or NaN) the first value.
 pub(super) fn stream_value(events: &[(f64, f64)], key: f64) -> f64 {
-    if events.is_empty() {
+    let Some(&(_, first)) = events.first() else {
         return 0.0;
+    };
+    let Some(index) = last_key_at_or_before(events, key) else {
+        return first;
+    };
+    let (start, from) = events[index];
+    let Some(&(end, to)) = events.get(index + 1) else {
+        return from;
+    };
+    if start == key {
+        return from;
     }
-    if key <= events[0].0 {
-        return events[0].1;
-    }
-    for pair in events.windows(2) {
-        let (left_key, left_value) = pair[0];
-        let (right_key, right_value) = pair[1];
-        if key <= right_key {
-            return left_value
-                + (right_value - left_value) * ((key - left_key) / (right_key - left_key));
-        }
-    }
-    events.last().map(|(_, value)| *value).unwrap_or(0.0)
+    let t = single_divide(single_subtract(key, start), single_subtract(end, start));
+    single_add(from, single_multiply(t, single_subtract(to, from)))
 }
 
 pub(super) fn truth(value: bool) -> f64 {
@@ -99,4 +95,19 @@ pub(super) fn memory_origin_key(
         .then_some(entity_id)
         .flatten();
     (owner, block, slot)
+}
+
+/// The resource a Single id names: fractional, negative and non-finite ids
+/// name none.
+pub(super) fn resource_id(value: f64) -> Option<u32> {
+    let id = value as f32;
+    (id >= 0.0 && id.fract() == 0.0 && f64::from(id) <= f64::from(u32::MAX)).then_some(id as u32)
+}
+
+/// The archetype `Spawn` names, if any. `count` is the level's archetype count.
+pub(super) fn spawn_archetype(value: f64, count: Option<usize>) -> Option<i64> {
+    let id = value as f32;
+    let whole = id >= 0.0 && id < i32::MAX as f32 && id.fract() == 0.0;
+    let id = id as i64;
+    (whole && count.is_none_or(|count| id < count as i64)).then_some(id)
 }

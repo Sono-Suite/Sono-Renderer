@@ -273,7 +273,6 @@ pub struct WatchRuntime<'a> {
     host_control: Arc<dyn WatchHostControl>,
     watch: Cow<'a, WatchData>,
     level_entity_count: usize,
-    temporary_memory_floor: usize,
     compiled_graph: Arc<crate::runtime::CompiledWatchGraph>,
     temp_scratch: (Vec<f64>, usize),
     compatibility_callback_evaluation_cap: Option<usize>,
@@ -372,7 +371,6 @@ pub(crate) struct WatchRuntimeCheckpoint {
     ctx_starting_beat: f64,
     runtime_background: [f64; 8],
     particle_instances: crate::runtime::ParticleEffectState,
-    next_looped_effect_id: i64,
     streams: BTreeMap<(i64, i64), Vec<(f64, f64)>>,
     stream_entry_count: usize,
     random_state: u64,
@@ -480,10 +478,6 @@ impl<'a> WatchRuntime<'a> {
             ctx_starting_beat: self.context.starting_beat,
             runtime_background,
             particle_instances,
-            next_looped_effect_id: self
-                .context
-                .next_looped_effect_id
-                .load(std::sync::atomic::Ordering::SeqCst),
             streams,
             stream_entry_count: self
                 .context
@@ -558,10 +552,6 @@ impl<'a> WatchRuntime<'a> {
             .write()
             .map_err(|_| anyhow::anyhow!("particle instance lock was poisoned"))? =
             cp.particle_instances.clone();
-        self.context.next_looped_effect_id.store(
-            cp.next_looped_effect_id,
-            std::sync::atomic::Ordering::SeqCst,
-        );
         *self
             .context
             .streams
@@ -1003,7 +993,6 @@ impl<'a> WatchRuntime<'a> {
         // The Watch graph is immutable for this runtime. Stack reservation is
         // a graph-wide analysis, so cache it once instead of repeating an
         // O(node-count) scan for every lifecycle callback VM.
-        let temporary_memory_floor = crate::runtime::temporary_memory_floor(&watch.nodes);
         let compiled_graph = Arc::new(crate::runtime::CompiledWatchGraph::compile(&watch.nodes));
         let names = collect_entity_names(&level.entities)?;
         let experimental_gui_enabled = false;
@@ -1016,11 +1005,11 @@ impl<'a> WatchRuntime<'a> {
         } else {
             crate::experimental_vm::RuntimeMode::Strict
         };
+        let archetype_count = watch.archetypes.len();
         let mut runtime = Self {
             host_control: Arc::new(NoopWatchHostControl),
             watch,
             level_entity_count,
-            temporary_memory_floor,
             compiled_graph,
             temp_scratch: (Vec::new(), 0),
             compatibility_callback_evaluation_cap: None,
@@ -1040,6 +1029,7 @@ impl<'a> WatchRuntime<'a> {
                 entity_memory_length: Some(entity_memory_length),
                 entity_data_length: Some(entity_data_length),
                 entity_shared_memory_length: Some(entity_shared_memory_length),
+                archetype_count: Some(archetype_count),
                 random_state: Arc::new(AtomicU64::new(crate::runtime::DEFAULT_WATCH_RANDOM_SEED)),
                 ..VmContext::default()
             },
@@ -2173,7 +2163,6 @@ impl<'a> WatchRuntime<'a> {
         let batch = Arc::new(ParallelCallbackBatch {
             nodes: self.watch.nodes.clone(),
             compiled_graph: self.compiled_graph.clone(),
-            temporary_memory_floor: self.temporary_memory_floor,
             tasks,
             global_memory: self.global_memory.clone(),
             context: self.context.clone(),
@@ -2372,7 +2361,7 @@ impl<'a> WatchRuntime<'a> {
             self.frame_profile.callbacks += 1;
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
-        let mut vm = WatchVm::new_with_stack_floor(&self.watch.nodes, self.temporary_memory_floor);
+        let mut vm = WatchVm::new(&self.watch.nodes);
         vm.set_experimental_mode(self.runtime_mode);
         if self.runtime_mode == crate::experimental_vm::RuntimeMode::Strict {
             vm.set_compiled_graph(Some(&self.compiled_graph));
@@ -2558,7 +2547,7 @@ impl<'a> WatchRuntime<'a> {
             self.frame_profile.callbacks += 1;
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
-        let mut vm = WatchVm::new_with_stack_floor(&self.watch.nodes, self.temporary_memory_floor);
+        let mut vm = WatchVm::new(&self.watch.nodes);
         vm.set_experimental_mode(self.runtime_mode);
         if self.runtime_mode == crate::experimental_vm::RuntimeMode::Strict {
             vm.set_compiled_graph(Some(&self.compiled_graph));

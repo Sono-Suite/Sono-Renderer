@@ -4,16 +4,18 @@
 //! services are deliberately kept out of this module.
 
 use crate::watch_memory_address::{
-    index_of, integer, pointed_values, shifted_index, watch_memory_index,
+    fixed_block_len, pointed_cell, shifted_index, to_index, watch_block, watch_cell, watch_slot,
 };
 use crate::watch_numeric::{
-    add_values, ceil, divide_values, floor, mathematical_modulus, modulus_values, multiply_values,
-    power_values, remainder, remainder_values, round, single_add, single_divide, single_multiply,
+    add_values, ceil, clamp, clamp_between, clamp_unit, degrees, divide_values, floor, life_value,
+    mathematical_modulus, maximum, minimum, modulus_values, multiply_values, power, power_values,
+    radians, remainder, remainder_values, round, single_add, single_divide, single_multiply,
     single_subtract, subtract_values, trunc, watch_single,
 };
+use crate::watch_runtime::LifecycleStage;
 use anyhow::{bail, Context, Result};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
-use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
 const MAX_EVALUATIONS: usize = 5_000_000;
@@ -36,6 +38,36 @@ const STACK_FRAME_POINTER_SLOT: usize = TEMPORARY_MEMORY_SLOTS - 2;
 const STACK_POINTER_SLOT: usize = TEMPORARY_MEMORY_SLOTS - 1;
 const STACK_DATA_END_SLOT: usize = TEMPORARY_MEMORY_SLOTS - 3;
 pub(crate) const MAX_RUNTIME_STREAM_ENTRIES: usize = 1_000_000;
+/// Longest `Copy` into a block with no fixed size.
+const MAX_COPY_SLOTS: i64 = 1 << 20;
+
+/// Host requests that only some callbacks may make.
+#[derive(Clone, Copy)]
+enum HostGate {
+    Spawn,
+    Render,
+    Audio,
+    Particle,
+}
+
+fn compound_result(name: &str, old: f64, value: f64) -> Result<f64> {
+    let operation = name
+        .strip_suffix("Shifted")
+        .or_else(|| name.strip_suffix("Pointed"))
+        .unwrap_or(name);
+    Ok(match operation {
+        "Set" => value,
+        "SetAdd" => old + value,
+        "SetSubtract" => old - value,
+        "SetMultiply" => old * value,
+        "SetDivide" => old / value,
+        "SetMod" => mathematical_modulus(old, value)?,
+        "SetRem" => remainder(old, value),
+        "SetPower" => power(old, value),
+        _ => bail!("unsupported compound operation {name}"),
+    })
+}
+
 pub const DEFAULT_WATCH_RANDOM_SEED: u64 = 0x6a09_e667_f3bc_c909;
 
 #[derive(Debug)]
@@ -93,13 +125,11 @@ use compiled_graph::{FastReadRefs, WatchOp};
 
 #[path = "runtime/easing.rs"]
 mod easing;
-pub(crate) use easing::ease_curve;
+pub(crate) use easing::{ease_curve, ease_instruction};
 
 #[path = "runtime/timing.rs"]
 mod timing;
-pub(crate) use timing::{
-    build_bpm_map, temporary_memory_floor, validate_standard_timing_entity_data,
-};
+pub(crate) use timing::{build_bpm_map, validate_standard_timing_entity_data};
 
 #[cfg(any(target_arch = "wasm32", not(feature = "browser-core")))]
 #[path = "runtime/jit_bridge.rs"]
@@ -113,8 +143,8 @@ pub(crate) use native_jit::NativeProgram;
 #[path = "runtime/helpers.rs"]
 mod helpers;
 use helpers::{
-    approximate_operation_warning, memory_origin_key, random_integer_bound, stack_integer,
-    stream_value, trace_value, truth,
+    approximate_operation_warning, last_key_at_or_before, memory_origin_key, random_integer_bound,
+    resource_id, spawn_archetype, stream_value, trace_value, truth,
 };
 
 pub struct WatchVm<'a> {
@@ -136,7 +166,6 @@ pub struct WatchVm<'a> {
     depth: usize,
     block_depth: usize,
     break_signal: Option<(usize, f64)>,
-    stack: WatchStack,
     compatibility_warnings: BTreeMap<String, String>,
     pub context: VmContext,
     pub function_counts: BTreeMap<String, u64>,
@@ -209,25 +238,6 @@ pub(crate) struct WatchVmCallbackOutput {
     ),
 }
 
-#[derive(Debug)]
-struct WatchStack {
-    stack_floor: usize,
-}
-
-impl Default for WatchStack {
-    fn default() -> Self {
-        Self { stack_floor: 0 }
-    }
-}
-
-impl WatchStack {
-    fn with_floor(stack_floor: usize) -> Self {
-        Self {
-            stack_floor: stack_floor.min(TEMPORARY_MEMORY_SLOTS),
-        }
-    }
-}
-
 struct VmDiagnostics {
     capacity: usize,
     capture_after_evaluation: usize,
@@ -252,12 +262,12 @@ pub struct VmContext {
     pub skin_sprites: BTreeSet<u32>,
     pub effect_clips: BTreeSet<u32>,
     pub particle_effects: BTreeSet<u32>,
+    /// Number of archetypes in the level; `Spawn` ids outside it spawn nothing.
+    pub archetype_count: Option<usize>,
     /// Runtime Background quad in Sonolus BL, TL, TR, BR order, flattened x/y.
     pub runtime_background: Arc<RwLock<[f64; 8]>>,
     /// Live particle instances are shared across callback VMs in a Watch run.
     pub particle_instances: Arc<RwLock<ParticleEffectState>>,
-    /// Instance IDs are shared by all callback VMs in a Watch run.
-    pub next_looped_effect_id: Arc<AtomicI64>,
     /// Replay input and mutable StreamSet output share one ordered store for
     /// the lifetime of this Watch runtime.
     pub streams: Arc<RwLock<BTreeMap<(i64, i64), Vec<(f64, f64)>>>>,
@@ -300,16 +310,6 @@ pub struct VmContext {
 
 impl<'a> WatchVm<'a> {
     pub fn new(nodes: &'a [crate::watch::EngineNode]) -> Self {
-        Self::new_with_stack_floor(nodes, temporary_memory_floor(nodes))
-    }
-
-    /// Build a callback VM with the immutable Watch graph's stack reservation
-    /// already analyzed by its owning runtime. This avoids rescanning every
-    /// engine node for every entity callback.
-    pub(crate) fn new_with_stack_floor(
-        nodes: &'a [crate::watch::EngineNode],
-        stack_floor: usize,
-    ) -> Self {
         Self {
             nodes,
             memory: Memory::default(),
@@ -327,7 +327,6 @@ impl<'a> WatchVm<'a> {
             depth: 0,
             block_depth: 0,
             break_signal: None,
-            stack: WatchStack::with_floor(stack_floor),
             compatibility_warnings: BTreeMap::new(),
             context: VmContext {
                 timescale: 1.0,
@@ -480,51 +479,53 @@ impl<'a> WatchVm<'a> {
     }
 
     fn stack_pointer(&self) -> i32 {
-        stack_integer(self.memory.get(TEMPORARY_MEMORY_BLOCK, STACK_POINTER_SLOT))
+        to_index(self.memory_get_untraced(TEMPORARY_MEMORY_BLOCK, STACK_POINTER_SLOT))
     }
 
     fn stack_frame_pointer(&self) -> i32 {
-        stack_integer(
-            self.memory
-                .get(TEMPORARY_MEMORY_BLOCK, STACK_FRAME_POINTER_SLOT),
+        to_index(self.memory_get_untraced(TEMPORARY_MEMORY_BLOCK, STACK_FRAME_POINTER_SLOT))
+    }
+
+    fn set_stack_pointer(&mut self, pointer: i32, node: usize) -> Result<()> {
+        self.memory_set(
+            TEMPORARY_MEMORY_BLOCK,
+            STACK_POINTER_SLOT,
+            f64::from(pointer),
+            node,
         )
     }
 
-    fn set_stack_pointer(&mut self, pointer: i32) {
-        self.memory
-            .set(TEMPORARY_MEMORY_BLOCK, STACK_POINTER_SLOT, pointer as f64);
-    }
-
-    fn set_stack_frame_pointer(&mut self, pointer: i32) {
-        self.memory.set(
+    fn set_stack_frame_pointer(&mut self, pointer: i32, node: usize) -> Result<()> {
+        self.memory_set(
             TEMPORARY_MEMORY_BLOCK,
             STACK_FRAME_POINTER_SLOT,
-            pointer as f64,
-        );
+            f64::from(pointer),
+            node,
+        )
     }
 
-    fn stack_slot(&self, base: i32, offset: f64, label: &str) -> Result<usize> {
-        // Engine Tutorial's 1.1.4 context computes 4093 - pointer - offset.
-        // These values arrive as binary32 and are converted to signed
-        // integers by the official instruction interpreter.
-        let slot = STACK_DATA_END_SLOT as i64 - i64::from(base) - i64::from(stack_integer(offset));
-        usize::try_from(slot)
-            .ok()
-            .filter(|slot| *slot >= self.stack.stack_floor && *slot < TEMPORARY_MEMORY_SLOTS)
-            .with_context(|| {
-                format!("{label} addresses a slot outside bounded Temporary Memory stack storage")
-            })
+    /// The Temporary Memory slot `offset` above the logical index `base`: the stack
+    /// grows downward from below the two pointer slots, with 32-bit wrapping. An
+    /// index outside the block names nothing.
+    fn stack_slot(base: i32, offset: i32) -> Option<usize> {
+        let slots = TEMPORARY_MEMORY_SLOTS as i32;
+        let top = STACK_DATA_END_SLOT as i32 - slots;
+        let from_end = top.wrapping_sub(base).wrapping_sub(offset);
+        (-slots..0)
+            .contains(&from_end)
+            .then(|| (slots + from_end) as usize)
     }
 
-    fn stack_read(&self, base: i32, offset: f64, label: &str) -> Result<f64> {
-        let slot = self.stack_slot(base, offset, label)?;
-        Ok(self.memory.get(TEMPORARY_MEMORY_BLOCK, slot))
+    fn stack_read(&self, base: i32, offset: f64) -> f64 {
+        Self::stack_slot(base, to_index(offset))
+            .map_or(0.0, |slot| self.memory_get(TEMPORARY_MEMORY_BLOCK, slot))
     }
 
-    fn stack_write(&mut self, base: i32, offset: f64, value: f64, label: &str) -> Result<()> {
-        let slot = self.stack_slot(base, offset, label)?;
-        self.memory.set(TEMPORARY_MEMORY_BLOCK, slot, value);
-        Ok(())
+    fn stack_write(&mut self, base: i32, offset: f64, value: f64, node: usize) -> Result<()> {
+        match Self::stack_slot(base, to_index(offset)) {
+            Some(slot) => self.memory_set(TEMPORARY_MEMORY_BLOCK, slot, value, node),
+            None => Ok(()),
+        }
     }
 
     pub(crate) fn sono_gcc_regions_executed(&self) -> u64 {
@@ -979,6 +980,18 @@ impl<'a> WatchVm<'a> {
         }
     }
 
+    /// `Break`: the count is truncated toward zero. A count below 1 or above the
+    /// open Block levels leaves nothing, and `Break` yields its value.
+    fn leave_blocks(&mut self, levels: f64, value: f64) -> Result<f64> {
+        match usize::try_from(to_index(levels)) {
+            Ok(levels) if levels >= 1 && levels <= self.block_depth => {
+                self.break_signal = Some((self.block_depth - levels + 1, value));
+                Err(anyhow::Error::new(BreakUnwind))
+            }
+            _ => Ok(value),
+        }
+    }
+
     fn record_execution_trace(
         &self,
         node: usize,
@@ -1102,60 +1115,89 @@ impl<'a> WatchVm<'a> {
         }
     }
 
-    /// Resolve the address used by the documented pointed memory operations.
-    /// `GetPointed(id, index, offset)` is specified as
-    /// `Get(Get(id, index), Get(id, index + 1) + offset)`; pointed writes use
-    /// the same two-cell pointer representation before applying Set.
-    fn pointed_base_values(&self, block_value: f64, index_value: f64) -> (f64, f64) {
-        // Read the documented nested-Get pointer pair separately from offset
-        // evaluation so callers can preserve the expansion's argument order.
-        pointed_values(block_value, index_value, 0.0, |block, slot| {
-            self.memory_get(block, slot)
-        })
-    }
-
-    fn pointed_location_from_base(
-        &self,
-        pointed_block_value: f64,
-        target_index_base: f64,
-        offset: f64,
-        writing: bool,
-    ) -> Result<Option<(i64, usize)>> {
-        let target_index_value = target_index_base + offset;
-        if writing {
-            let target_block = integer(pointed_block_value, "block id")?;
-            Ok(watch_memory_index(target_block, target_index_value)?
-                .map(|target_index| (target_block, target_index)))
-        } else {
-            let target_block = integer(pointed_block_value, "block id").ok();
-            let target_index = index_of(target_index_value).ok();
-            Ok(target_block.zip(target_index))
+    /// Instruction-level read: an address that names nothing reads 0, and so do the
+    /// entity blocks at `updateSpawn`, which runs without an entity.
+    fn read_cell(&self, cell: Option<(i64, usize)>) -> f64 {
+        match cell {
+            Some((block, _)) if self.entity_blocks_hidden(block) => 0.0,
+            Some((block, slot)) => self.memory_get(block, slot),
+            None => 0.0,
         }
     }
 
-    fn pointed_location_values(
-        &self,
-        block_value: f64,
-        index_value: f64,
-        offset: f64,
-        writing: bool,
-    ) -> Result<Option<(i64, usize)>> {
-        let (pointed_block_value, target_index_base) =
-            self.pointed_base_values(block_value, index_value);
-        self.pointed_location_from_base(pointed_block_value, target_index_base, offset, writing)
+    fn entity_blocks_hidden(&self, block: i64) -> bool {
+        (4000..=4006).contains(&block)
+            && self.context.lifecycle_stage == Some(LifecycleStage::UpdateSpawn as u8)
     }
 
-    fn allocate_looped_effect_id(&self) -> Result<i64> {
-        self.context
-            .next_looped_effect_id
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
-                // VM numeric values are f64, so every issued handle remains
-                // exactly representable as well as within i64 range.
-                (next <= 9_007_199_254_740_991)
-                    .then(|| next.checked_add(1))
-                    .flatten()
-            })
-            .map_err(|_| anyhow::anyhow!("looped effect instance ID space exhausted"))
+    /// The cell of a pointed operation, reading the pointer pair from memory.
+    fn pointed(&self, block: f64, pointer: f64, offset: f64) -> Option<(i64, usize)> {
+        pointed_cell(block, pointer, offset, |cell| self.read_cell(cell))
+    }
+
+    /// Whether the current callback may make a request of this kind. A request it
+    /// may not make is dropped without an error; its operands still run.
+    fn host_accepts(&self, gate: HostGate) -> bool {
+        use LifecycleStage as Stage;
+        let Some(stage) = self.context.lifecycle_stage else {
+            return true;
+        };
+        let is = |wanted: Stage| stage == wanted as u8;
+        let frame = is(Stage::Initialize)
+            || is(Stage::UpdateSequential)
+            || is(Stage::UpdateParallel)
+            || is(Stage::Terminate);
+        match gate {
+            HostGate::Spawn => is(Stage::Preprocess),
+            HostGate::Render | HostGate::Particle => frame,
+            HostGate::Audio => frame || is(Stage::Preprocess),
+        }
+    }
+
+    /// The identifier of a scheduled loop or particle effect: a `Random(1, 2)` draw.
+    fn next_instance_handle(&self) -> f32 {
+        f32::from_bits(0x3f80_0000 | (self.next_unity_random_u32() >> 9))
+    }
+
+    /// `Copy`: the destination is clipped to the writable slots and overlapping
+    /// ranges copy like a move.
+    fn copy_memory(&mut self, operands: [f64; 5], node: usize) -> Result<()> {
+        let [source, source_index, destination, destination_index, count] = operands;
+        let source = watch_block(source);
+        let Some(block) = watch_block(destination).filter(|block| {
+            watch_block_write_allowed(*block, self.context.lifecycle_stage) != Some(false)
+                && !matches!(block, 1001 | 2002 | 3000 | 4003 | 4103)
+        }) else {
+            return Ok(());
+        };
+        let source_index = to_index(source_index);
+        let destination_index = to_index(destination_index);
+        // The end, the direction and the source address use 32-bit arithmetic.
+        let length = fixed_block_len(block).map_or(i32::MAX, |length| length as i32);
+        let start = destination_index.max(0);
+        let end = destination_index.wrapping_add(to_index(count)).min(length);
+        let delta = source_index.wrapping_sub(destination_index);
+        let forwards = source_index > destination_index;
+        let last = end.wrapping_sub(1);
+        if (forwards && start >= end) || (!forwards && last < start) {
+            return Ok(());
+        }
+        let last = if forwards { end - 1 } else { last };
+        let slots = i64::from(last) - i64::from(start) + 1;
+        if slots > MAX_COPY_SLOTS {
+            bail!("Copy of {slots} slots exceeds the renderer limit");
+        }
+        for step in 0..slots as i32 {
+            let slot = if forwards { start + step } else { last - step };
+            let from = Some(slot.wrapping_add(delta));
+            let value = self.read_cell(
+                source
+                    .zip(from)
+                    .and_then(|(source, from)| watch_slot(source, from).map(|s| (source, s))),
+            );
+            self.memory_set(block, slot as usize, value, node)?;
+        }
+        Ok(())
     }
 
     fn memory_set(&mut self, block: i64, slot: usize, value: f64, node: usize) -> Result<()> {
@@ -1198,11 +1240,8 @@ impl<'a> WatchVm<'a> {
             return Ok(());
         }
         if block == RUNTIME_SKIN_TRANSFORM_BLOCK {
-            if !matches!(self.context.lifecycle_stage, Some(0 | 5)) {
-                bail!("Runtime Skin Transform is read-only in this lifecycle stage");
-            }
             if slot >= 16 {
-                bail!("Runtime Skin Transform index {slot} exceeds 15");
+                return Ok(());
             }
             self.memory.set(block, slot, value);
             if self.capture_draw_argument_values {
@@ -1211,11 +1250,8 @@ impl<'a> WatchVm<'a> {
             return Ok(());
         }
         if block == RUNTIME_PARTICLE_TRANSFORM_BLOCK {
-            if !matches!(self.context.lifecycle_stage, Some(0 | 5)) {
-                bail!("Runtime Particle Transform is read-only in this lifecycle stage");
-            }
             if slot >= 16 {
-                bail!("Runtime Particle Transform index {slot} exceeds 15");
+                return Ok(());
             }
             self.memory.set(block, slot, value);
             if self.capture_draw_argument_values {
@@ -1224,11 +1260,8 @@ impl<'a> WatchVm<'a> {
             return Ok(());
         }
         if block == 1006 {
-            if self.context.lifecycle_stage != Some(0) {
-                bail!("Runtime UI Configuration is read-only outside preprocessing");
-            }
             if slot >= 10 {
-                bail!("Runtime UI Configuration index {slot} exceeds 9");
+                return Ok(());
             }
             self.memory.set(block, slot, value);
             if self.capture_draw_argument_values {
@@ -1237,17 +1270,14 @@ impl<'a> WatchVm<'a> {
             return Ok(());
         }
         if block == 1004 {
-            if !matches!(self.context.lifecycle_stage, Some(0 | 5)) {
-                bail!("Runtime Background is read-only in this lifecycle stage");
-            }
             let mut values = self
                 .context
                 .runtime_background
                 .write()
                 .map_err(|_| anyhow::anyhow!("Runtime Background lock was poisoned"))?;
-            let target = values
-                .get_mut(slot)
-                .with_context(|| format!("Runtime Background index {slot} exceeds 7"))?;
+            let Some(target) = values.get_mut(slot) else {
+                return Ok(());
+            };
             *target = value;
             if self.capture_draw_argument_values {
                 self.last_memory_writes.insert((block, slot), (node, value));
@@ -1255,11 +1285,11 @@ impl<'a> WatchVm<'a> {
             return Ok(());
         }
         if block == ENGINE_ROM_BLOCK {
-            bail!("Engine Rom block is read-only");
+            return Ok(());
         }
         if block == ENTITY_DATA_ARRAY_BLOCK {
             if !self.context.entity_data_array_writable {
-                bail!("Entity Data Array block is read-only outside preprocessing");
+                return Ok(());
             }
             let mut values = self
                 .context
@@ -1267,10 +1297,7 @@ impl<'a> WatchVm<'a> {
                 .write()
                 .map_err(|_| anyhow::anyhow!("Entity Data Array lock was poisoned"))?;
             if slot >= values.len() {
-                bail!(
-                    "Entity Data Array index {slot} is outside {} values",
-                    values.len()
-                );
+                return Ok(());
             }
             values[slot] = value;
             if self.capture_draw_argument_values {
@@ -1279,19 +1306,13 @@ impl<'a> WatchVm<'a> {
             return Ok(());
         }
         if block == ENTITY_SHARED_MEMORY_ARRAY_BLOCK {
-            if !matches!(self.context.lifecycle_stage, Some(0 | 5)) {
-                bail!("Entity Shared Memory Array is read-only in this lifecycle stage");
-            }
             let mut values = self
                 .context
                 .entity_shared_memory_array
                 .write()
                 .map_err(|_| anyhow::anyhow!("Entity Shared Memory Array lock was poisoned"))?;
             if slot >= values.len() {
-                bail!(
-                    "Entity Shared Memory Array index {slot} is outside {} values",
-                    values.len()
-                );
+                return Ok(());
             }
             values[slot] = value;
             if self.capture_draw_argument_values {
@@ -1300,9 +1321,6 @@ impl<'a> WatchVm<'a> {
             return Ok(());
         }
         if block == 4001 {
-            if self.context.lifecycle_stage != Some(0) {
-                bail!("Entity Data is read-only outside preprocessing");
-            }
             let length = self
                 .context
                 .entity_data_length
@@ -1332,9 +1350,6 @@ impl<'a> WatchVm<'a> {
             return Ok(());
         }
         if block == 4002 {
-            if !matches!(self.context.lifecycle_stage, Some(0 | 5)) {
-                bail!("Entity Shared Memory is read-only in this lifecycle stage");
-            }
             let length = self
                 .context
                 .entity_shared_memory_length
@@ -1513,9 +1528,7 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "DebugPause" => {
-                if count != 0 {
-                    bail!("DebugPause does not take arguments");
-                }
+                // Its arguments are never run.
                 self.debug_events.push(DebugEvent::Pause {
                     entity_id: self.context.entity_id,
                     archetype: self.context.entity_archetype.clone(),
@@ -1556,18 +1569,16 @@ impl<'a> WatchVm<'a> {
                 if count != 1 {
                     bail!("{name} requires exactly one argument, got {count}");
                 }
-                let resource = integer(self.arg(index, 0)?, "resource id")?;
-                let exists = match name {
-                    "HasSkinSprite" => u32::try_from(resource)
-                        .is_ok_and(|id| self.context.skin_sprites.contains(&id)),
-                    "HasEffectClip" => u32::try_from(resource)
-                        .is_ok_and(|id| self.context.effect_clips.contains(&id)),
-                    _ => u32::try_from(resource)
-                        .is_ok_and(|id| self.context.particle_effects.contains(&id)),
-                };
-                if name == "HasSkinSprite" {
-                    if self.collect_accounting {
-                        self.skin_checks.push((resource, exists));
+                let value = self.arg(index, 0)?;
+                let resource = resource_id(value);
+                let exists = resource.is_some_and(|id| match name {
+                    "HasSkinSprite" => self.context.skin_sprites.contains(&id),
+                    "HasEffectClip" => self.context.effect_clips.contains(&id),
+                    _ => self.context.particle_effects.contains(&id),
+                });
+                if name == "HasSkinSprite" && self.collect_accounting {
+                    if let Some(id) = resource {
+                        self.skin_checks.push((i64::from(id), exists));
                     }
                 }
                 Ok(truth(exists))
@@ -1611,17 +1622,12 @@ impl<'a> WatchVm<'a> {
                 }
                 let min = self.arg(index, 0)?;
                 let max = self.arg(index, 1)?;
-                if !min.is_finite() || !max.is_finite() || min > max {
-                    bail!("Random bounds must be finite and ordered, got [{min}, {max}]");
-                }
-                if min == max {
-                    return Ok(min);
-                }
+                // No bounds check: reversed and non-finite bounds use the same
+                // formula, and the generator always advances.
                 let unit =
                     f32::from_bits(0x3f80_0000 | (self.next_unity_random_u32() >> 9)) - 1.0_f32;
-                let min_f = min as f32;
-                let max_f = max as f32;
-                Ok(f64::from((max_f - min_f) * unit + min_f).clamp(min, max))
+                let min = min as f32;
+                Ok(f64::from((max as f32 - min) * unit + min))
             }
             "RandomInteger" => {
                 self.note_approximate_operation(name)?;
@@ -1643,31 +1649,32 @@ impl<'a> WatchVm<'a> {
                 if count != 2 {
                     bail!("{name} requires exactly two arguments, got {count}");
                 }
-                let stream = integer(self.arg(index, 0)?, "stream id")?;
+                let stream = self.arg(index, 0)? as f32;
                 let time = self.arg(index, 1)?;
                 let streams = self
                     .context
                     .streams
                     .read()
                     .map_err(|_| anyhow::anyhow!("Watch stream state lock was poisoned"))?;
-                let key = streams.get(&(stream, 0));
+                let key = (stream.fract() == 0.0)
+                    .then(|| streams.get(&(stream as i64, 0)))
+                    .flatten();
+                let events = key.map(Vec::as_slice).unwrap_or(&[]);
                 match name {
-                    "StreamHas" => {
-                        Ok(truth(key.is_some_and(|events| {
-                            events.iter().any(|(t, _)| *t == time)
-                        })))
-                    }
-                    "StreamGetValue" => {
-                        Ok(stream_value(key.map(Vec::as_slice).unwrap_or(&[]), time))
-                    }
-                    "StreamGetPreviousKey" => Ok(key
-                        .and_then(|events| events.iter().rev().find(|(t, _)| *t < time))
-                        .map(|(t, _)| *t)
-                        .unwrap_or(time)),
-                    _ => Ok(key
-                        .and_then(|events| events.iter().find(|(t, _)| *t > time))
-                        .map(|(t, _)| *t)
-                        .unwrap_or(time)),
+                    "StreamHas" => Ok(truth(
+                        last_key_at_or_before(events, time).is_some_and(|i| events[i].0 == time),
+                    )),
+                    "StreamGetValue" => Ok(stream_value(events, time)),
+                    "StreamGetPreviousKey" => Ok(events
+                        .iter()
+                        .rev()
+                        .find(|(t, _)| *t < time)
+                        .map_or(time, |(t, _)| *t)),
+                    // The key after the last one at or before `time`, so a NaN
+                    // query gives the first key.
+                    _ => Ok(events
+                        .get(last_key_at_or_before(events, time).map_or(0, |i| i + 1))
+                        .map_or(time, |(t, _)| *t)),
                 }
             }
             "StreamSet" => {
@@ -1697,8 +1704,8 @@ impl<'a> WatchVm<'a> {
                 if count != 0 {
                     bail!("StackInit does not take arguments, got {count}");
                 }
-                self.set_stack_pointer(-1);
-                self.set_stack_frame_pointer(-1);
+                self.set_stack_pointer(-1, index)?;
+                self.set_stack_frame_pointer(-1, index)?;
                 Ok(0.0)
             }
             "StackEnter" => {
@@ -1706,19 +1713,20 @@ impl<'a> WatchVm<'a> {
                 if count != 1 {
                     bail!("StackEnter requires exactly one size argument, got {count}");
                 }
-                let size = stack_integer(self.arg(index, 0)?);
-                let pointer = self.stack_pointer();
-                let next_frame_pointer = pointer.wrapping_add(1);
-                self.set_stack_pointer(next_frame_pointer);
+                let size = to_index(self.arg(index, 0)?);
+                let next_frame_pointer = self.stack_pointer().wrapping_add(1);
+                self.set_stack_pointer(next_frame_pointer, index)?;
                 let previous_frame_pointer = self.stack_frame_pointer();
                 self.stack_write(
                     next_frame_pointer,
                     0.0,
-                    previous_frame_pointer as f64,
-                    "stack frame",
+                    f64::from(previous_frame_pointer),
+                    index,
                 )?;
-                self.set_stack_frame_pointer(next_frame_pointer);
-                self.set_stack_pointer(next_frame_pointer.wrapping_add(size));
+                self.set_stack_frame_pointer(next_frame_pointer, index)?;
+                // The write above may have replaced the pointer slot.
+                let top = self.stack_pointer();
+                self.set_stack_pointer(top.wrapping_add(size), index)?;
                 Ok(0.0)
             }
             "StackLeave" => {
@@ -1727,11 +1735,11 @@ impl<'a> WatchVm<'a> {
                     bail!("StackLeave does not take arguments, got {count}");
                 }
                 let frame_pointer = self.stack_frame_pointer();
-                self.set_stack_pointer(frame_pointer);
-                let previous_frame_pointer =
-                    stack_integer(self.stack_read(frame_pointer, 0.0, "stack frame")?);
-                self.set_stack_frame_pointer(previous_frame_pointer);
-                self.set_stack_pointer(frame_pointer.wrapping_sub(1));
+                self.set_stack_pointer(frame_pointer, index)?;
+                let previous_frame_pointer = to_index(self.stack_read(frame_pointer, 0.0));
+                self.set_stack_frame_pointer(previous_frame_pointer, index)?;
+                let top = self.stack_pointer();
+                self.set_stack_pointer(top.wrapping_sub(1), index)?;
                 Ok(0.0)
             }
             "StackGrow" => {
@@ -1739,10 +1747,10 @@ impl<'a> WatchVm<'a> {
                 if count != 1 {
                     bail!("StackGrow requires exactly one size argument, got {count}");
                 }
-                let size = stack_integer(self.arg(index, 0)?);
+                let size = to_index(self.arg(index, 0)?);
                 let pointer = self.stack_pointer().wrapping_add(size);
-                self.set_stack_pointer(pointer);
-                Ok(pointer as f64)
+                self.set_stack_pointer(pointer, index)?;
+                Ok(f64::from(pointer))
             }
             "StackPush" => {
                 self.note_approximate_operation(name)?;
@@ -1751,9 +1759,9 @@ impl<'a> WatchVm<'a> {
                 }
                 let value = self.arg(index, 0)?;
                 let pointer = self.stack_pointer().wrapping_add(1);
-                self.set_stack_pointer(pointer);
-                self.stack_write(pointer, 0.0, value, "stack push")?;
-                Ok(pointer as f64)
+                self.set_stack_pointer(pointer, index)?;
+                self.stack_write(pointer, 0.0, value, index)?;
+                Ok(f64::from(pointer))
             }
             "StackPop" => {
                 self.note_approximate_operation(name)?;
@@ -1761,8 +1769,9 @@ impl<'a> WatchVm<'a> {
                     bail!("StackPop does not take arguments, got {count}");
                 }
                 let pointer = self.stack_pointer();
-                let value = self.stack_read(pointer, 0.0, "stack pop")?;
-                self.set_stack_pointer(pointer.wrapping_sub(1));
+                let value = self.stack_read(pointer, 0.0);
+                let top = self.stack_pointer();
+                self.set_stack_pointer(top.wrapping_sub(1), index)?;
                 Ok(value)
             }
             "StackGet" | "StackGetFrame" => {
@@ -1776,7 +1785,7 @@ impl<'a> WatchVm<'a> {
                 } else {
                     self.stack_frame_pointer()
                 };
-                self.stack_read(base, offset, "stack offset")
+                Ok(self.stack_read(base, offset))
             }
             "StackSet" | "StackSetFrame" => {
                 self.note_approximate_operation(name)?;
@@ -1790,8 +1799,8 @@ impl<'a> WatchVm<'a> {
                 } else {
                     self.stack_frame_pointer()
                 };
-                self.stack_write(base, offset, value, "stack offset")?;
-                // Official StackSet and StackSetFrame pages: the return value is the assigned value.
+                self.stack_write(base, offset, value, index)?;
+                // The return value is the assigned value, also when nothing is written.
                 Ok(value)
             }
             "StackGetPointer" => {
@@ -1799,23 +1808,24 @@ impl<'a> WatchVm<'a> {
                 if count != 0 {
                     bail!("StackGetPointer does not take arguments, got {count}");
                 }
-                Ok(self.stack_pointer() as f64)
+                Ok(f64::from(self.stack_pointer()))
             }
             "StackSetPointer" => {
                 self.note_approximate_operation(name)?;
                 if count != 1 {
                     bail!("StackSetPointer requires exactly one pointer argument, got {count}");
                 }
-                let pointer = stack_integer(self.arg(index, 0)?);
-                self.set_stack_pointer(pointer);
-                Ok(0.0)
+                // The operand is the result; only the stored pointer is truncated.
+                let value = self.arg(index, 0)?;
+                self.set_stack_pointer(to_index(value), index)?;
+                Ok(f64::from(value as f32))
             }
             "StackGetFramePointer" => {
                 self.note_approximate_operation(name)?;
                 if count != 0 {
                     bail!("StackGetFramePointer does not take arguments, got {count}");
                 }
-                Ok(self.stack_frame_pointer() as f64)
+                Ok(f64::from(self.stack_frame_pointer()))
             }
             "StackSetFramePointer" => {
                 self.note_approximate_operation(name)?;
@@ -1824,9 +1834,10 @@ impl<'a> WatchVm<'a> {
                         "StackSetFramePointer requires exactly one pointer argument, got {count}"
                     );
                 }
-                let pointer = stack_integer(self.arg(index, 0)?);
-                self.set_stack_frame_pointer(pointer);
-                Ok(0.0)
+                // The operand is the result; only the stored pointer is truncated.
+                let value = self.arg(index, 0)?;
+                self.set_stack_frame_pointer(to_index(value), index)?;
+                Ok(f64::from(value as f32))
             }
             "SwitchWithDefault" => {
                 let discriminant = self.arg(index, 0)?;
@@ -1940,42 +1951,34 @@ impl<'a> WatchVm<'a> {
                 self.loop_trace.pop();
                 result
             }
+            // A loop is not a Break level, and yields the zero condition value
+            // that ended it.
             "While" => {
                 if count != 1 && count != 2 {
                     bail!("While requires a body, or a legacy condition and body; got {count} arguments");
                 }
                 let (condition, body) = if count == 1 { (None, 0) } else { (Some(0), 1) };
-                self.block_depth += 1;
-                let loop_depth = self.block_depth;
-                let result = (|| -> Result<f64> {
-                    loop {
-                        if let Some(condition) = condition {
-                            if self.arg(index, condition)? == 0.0 {
-                                return Ok(0.0);
-                            }
+                loop {
+                    if let Some(condition) = condition {
+                        let test = self.arg(index, condition)?;
+                        if test == 0.0 {
+                            return Ok(test);
                         }
-                        self.arg(index, body)?;
                     }
-                })();
-                self.block_depth -= 1;
-                self.finish_execution_block(loop_depth, result)
+                    self.arg(index, body)?;
+                }
             }
             "DoWhile" => {
                 if count != 2 {
                     bail!("DoWhile requires body and test arguments, got {count}");
                 }
-                self.block_depth += 1;
-                let loop_depth = self.block_depth;
-                let result = (|| -> Result<f64> {
-                    loop {
-                        self.arg(index, 0)?;
-                        if self.arg(index, 1)? == 0.0 {
-                            return Ok(0.0);
-                        }
+                loop {
+                    self.arg(index, 0)?;
+                    let test = self.arg(index, 1)?;
+                    if test == 0.0 {
+                        return Ok(test);
                     }
-                })();
-                self.block_depth -= 1;
-                self.finish_execution_block(loop_depth, result)
+                }
             }
             "Block" => {
                 if count != 1 {
@@ -1991,30 +1994,17 @@ impl<'a> WatchVm<'a> {
                 if count != 2 {
                     bail!("Break requires a block count and return value");
                 }
-                let count = index_of(self.arg(index, 0)?)?;
+                let levels = self.arg(index, 0)?;
                 let value = self.arg(index, 1)?;
-                if self.block_depth == 0 {
-                    bail!("Break executed outside a Block");
-                }
-                if count == 0 || count > self.block_depth {
-                    bail!(
-                        "Break count {count} is outside the active block depth {}",
-                        self.block_depth
-                    );
-                }
-                self.break_signal = Some((self.block_depth - count + 1, value));
-                Err(anyhow::Error::new(BreakUnwind))
+                self.leave_blocks(levels, value)
             }
             "Get" => {
                 let block = self.arg(index, 0)?;
                 let slot = self.arg(index, 1)?;
-                let Ok(block) = integer(block, "block id") else {
+                let Some((block, slot)) = watch_cell(block, to_index(slot)) else {
                     return Ok(0.0);
                 };
-                let Ok(slot) = index_of(slot) else {
-                    return Ok(0.0);
-                };
-                let value = self.memory_get(block, slot);
+                let value = self.read_cell(Some((block, slot)));
 
                 if self.capture_draw_argument_values {
                     self.draw_memory_reads.push(MemoryReadTrace {
@@ -2043,27 +2033,14 @@ impl<'a> WatchVm<'a> {
                 Ok(value)
             }
             "GetPointed" => {
-                let count = self
-                    .nodes
-                    .get(index)
-                    .with_context(|| format!("Watch node index {index} is out of bounds"))?
-                    .args
-                    .len();
                 if count < 3 {
                     bail!("GetPointed requires at least three arguments");
                 }
+                // Exactly three operands run; later ones never do.
                 let block = self.arg(index, 0)?;
-                let pointer_index = self.arg(index, 1)?;
-                let (pointed_block, target_index_base) =
-                    self.pointed_base_values(block, pointer_index);
+                let pointer = self.arg(index, 1)?;
                 let offset = self.arg(index, 2)?;
-                for arg_index in 3..count {
-                    self.arg(index, arg_index)?;
-                }
-                let value = self
-                    .pointed_location_from_base(pointed_block, target_index_base, offset, false)?
-                    .map(|(block, slot)| self.memory_get(block, slot))
-                    .unwrap_or(0.0);
+                let value = self.read_cell(self.pointed(block, pointer, offset));
                 self.record_diagnostic(|| format!("GetPointed node={index} value={value}"));
                 Ok(value)
             }
@@ -2072,45 +2049,27 @@ impl<'a> WatchVm<'a> {
                 let x = self.arg(index, 1)?;
                 let y = self.arg(index, 2)?;
                 let stride = self.arg(index, 3)?;
-                let Ok(block) = integer(block, "block id") else {
-                    return Ok(0.0);
-                };
-                let Ok(slot) = index_of(shifted_index(x, y, stride)) else {
-                    return Ok(0.0);
-                };
-                let value = self.memory_get(block, slot);
+                let cell = watch_cell(block, shifted_index(x, y, stride));
+                let value = self.read_cell(cell);
                 self.record_diagnostic(|| {
-                    format!("GetShifted node={index} block={block} x={x} y={y} stride={stride} index={slot} value={value}")
+                    format!("GetShifted node={index} cell={cell:?} x={x} y={y} stride={stride} value={value}")
                 });
                 Ok(value)
             }
             "Set" | "SetAdd" | "SetSubtract" | "SetMultiply" | "SetDivide" | "SetMod"
             | "SetRem" | "SetPower" => {
-                let block = integer(self.arg(index, 0)?, "block id")?;
-                let slot = watch_memory_index(block, self.arg(index, 1)?)?;
-                // The documented Set* read-modify-write expansions evaluate
-                // Get(id,index) before their value expression. Preserve that
-                // order when the value argument itself has memory side effects.
-                let old = if name == "Set" {
-                    None
-                } else {
-                    Some(slot.map_or(0.0, |slot| self.memory_get(block, slot)))
-                };
+                // Every operand runs before memory is read.
+                let block = self.arg(index, 0)?;
+                let slot = self.arg(index, 1)?;
                 let value = self.arg(index, 2)?;
-                let old =
-                    old.unwrap_or_else(|| slot.map_or(0.0, |slot| self.memory_get(block, slot)));
-                let result = match name {
-                    "Set" => value,
-                    "SetAdd" => old + value,
-                    "SetSubtract" => old - value,
-                    "SetMultiply" => old * value,
-                    "SetDivide" => old / value,
-                    "SetMod" => mathematical_modulus(old, value)?,
-                    "SetRem" => remainder(old, value),
-                    "SetPower" => old.powf(value),
-                    _ => unreachable!(),
+                let cell = watch_cell(block, to_index(slot));
+                let old = if name == "Set" {
+                    0.0
+                } else {
+                    self.read_cell(cell)
                 };
-                if let Some(slot) = slot {
+                let result = compound_result(name, old, value)?;
+                if let Some((block, slot)) = cell {
                     if self.capture_draw_argument_values {
                         self.draw_memory_operations.push(MemoryOperationTrace {
                             node: index,
@@ -2126,108 +2085,56 @@ impl<'a> WatchVm<'a> {
                 }
 
                 self.record_diagnostic(|| {
-                    let slot = slot.map_or_else(|| "invalid".to_owned(), |slot| slot.to_string());
-                    format!("{name} node={index} block={block} index={slot} old={old} new={result}")
+                    format!("{name} node={index} cell={cell:?} old={old} new={result}")
                 });
                 Ok(result)
             }
             "SetShifted" | "SetAddShifted" | "SetSubtractShifted" | "SetMultiplyShifted"
             | "SetDivideShifted" | "SetModShifted" | "SetRemShifted" | "SetPowerShifted" => {
-                let block = integer(self.arg(index, 0)?, "block id")?;
+                let block = self.arg(index, 0)?;
                 let x = self.arg(index, 1)?;
                 let y = self.arg(index, 2)?;
                 let stride = self.arg(index, 3)?;
-                let slot = watch_memory_index(block, shifted_index(x, y, stride))?;
-                // The documented Set*Shifted expansions read the old cell
-                // before evaluating their side-effecting value expression.
-                let old = if name == "SetShifted" {
-                    None
-                } else {
-                    Some(slot.map_or(0.0, |slot| self.memory_get(block, slot)))
-                };
                 let value = self.arg(index, 4)?;
-                let old =
-                    old.unwrap_or_else(|| slot.map_or(0.0, |slot| self.memory_get(block, slot)));
-                let result = match name {
-                    "SetShifted" => value,
-                    "SetAddShifted" => old + value,
-                    "SetSubtractShifted" => old - value,
-                    "SetMultiplyShifted" => old * value,
-                    "SetDivideShifted" => old / value,
-                    "SetModShifted" => mathematical_modulus(old, value)?,
-                    "SetRemShifted" => remainder(old, value),
-                    "SetPowerShifted" => old.powf(value),
-                    _ => unreachable!(),
+                let cell = watch_cell(block, shifted_index(x, y, stride));
+                let old = if name == "SetShifted" {
+                    0.0
+                } else {
+                    self.read_cell(cell)
                 };
-                if let Some(slot) = slot {
+                let result = compound_result(name, old, value)?;
+                if let Some((block, slot)) = cell {
                     self.memory_set(block, slot, result, index)?;
                 }
                 self.record_diagnostic(|| {
-                    let slot = slot.map_or_else(|| "invalid".to_owned(), |slot| slot.to_string());
-                    format!("{name} node={index} block={block} x={x} y={y} stride={stride} index={slot} old={old} new={result}")
+                    format!("{name} node={index} cell={cell:?} x={x} y={y} stride={stride} old={old} new={result}")
                 });
                 Ok(result)
             }
             "SetPointed" | "SetAddPointed" | "SetSubtractPointed" | "SetMultiplyPointed"
             | "SetDividePointed" | "SetModPointed" | "SetRemPointed" | "SetPowerPointed" => {
-                let count = self
-                    .nodes
-                    .get(index)
-                    .with_context(|| format!("Watch node index {index} is out of bounds"))?
-                    .args
-                    .len();
                 if count < 4 {
                     bail!("{name} requires at least four arguments");
                 }
-                let (address, old, value) = if name == "SetPointed" {
-                    let block = self.arg(index, 0)?;
-                    let pointer_index = self.arg(index, 1)?;
-                    let (pointed_block, target_index_base) =
-                        self.pointed_base_values(block, pointer_index);
-                    let offset = self.arg(index, 2)?;
-                    let address = self.pointed_location_from_base(
-                        pointed_block,
-                        target_index_base,
-                        offset,
-                        true,
-                    )?;
-                    let old = address.map_or(0.0, |(block, slot)| self.memory_get(block, slot));
-                    let value = self.arg(index, 3)?;
-                    for arg_index in 4..count {
-                        self.arg(index, arg_index)?;
-                    }
-                    (address, old, value)
+                let block = self.arg(index, 0)?;
+                let pointer = self.arg(index, 1)?;
+                let offset = self.arg(index, 2)?;
+                let value = self.arg(index, 3)?;
+                for arg_index in 4..count {
+                    self.arg(index, arg_index)?;
+                }
+                let cell = self.pointed(block, pointer, offset);
+                let old = if name == "SetPointed" {
+                    0.0
                 } else {
-                    let block = self.arg(index, 0)?;
-                    let pointer_index = self.arg(index, 1)?;
-                    let offset = self.arg(index, 2)?;
-                    let address =
-                        self.pointed_location_values(block, pointer_index, offset, true)?;
-                    // The documented Set*Pointed expansion reads through the
-                    // pointer before evaluating its side-effecting value.
-                    let old = address.map_or(0.0, |(block, slot)| self.memory_get(block, slot));
-                    let value = self.arg(index, 3)?;
-                    for arg_index in 4..count {
-                        self.arg(index, arg_index)?;
-                    }
-                    (address, old, value)
+                    self.read_cell(cell)
                 };
-                let result = match name {
-                    "SetPointed" => value,
-                    "SetAddPointed" => old + value,
-                    "SetSubtractPointed" => old - value,
-                    "SetMultiplyPointed" => old * value,
-                    "SetDividePointed" => old / value,
-                    "SetModPointed" => mathematical_modulus(old, value)?,
-                    "SetRemPointed" => remainder(old, value),
-                    "SetPowerPointed" => old.powf(value),
-                    _ => unreachable!(),
-                };
-                if let Some((block, slot)) = address {
+                let result = compound_result(name, old, value)?;
+                if let Some((block, slot)) = cell {
                     self.memory_set(block, slot, result, index)?;
                 }
                 self.record_diagnostic(|| {
-                    format!("{name} node={index} target={address:?} old={old} new={result}")
+                    format!("{name} node={index} target={cell:?} old={old} new={result}")
                 });
                 Ok(result)
             }
@@ -2249,12 +2156,13 @@ impl<'a> WatchVm<'a> {
                 }
                 let address = if pointed {
                     let args = self.all_args(index)?;
-                    self.pointed_location_values(args[0], args[1], args[2], true)?
+                    self.pointed(args[0], args[1], args[2])
                 } else {
-                    let block = integer(self.arg(index, 0)?, "block id")?;
-                    watch_memory_index(block, self.arg(index, 1)?)?.map(|slot| (block, slot))
+                    let block = self.arg(index, 0)?;
+                    let slot = self.arg(index, 1)?;
+                    watch_cell(block, to_index(slot))
                 };
-                let old = address.map_or(0.0, |(block, slot)| self.memory_get(block, slot));
+                let old = self.read_cell(address);
                 let new = if name.starts_with("Increment") {
                     old + 1.0
                 } else {
@@ -2278,23 +2186,22 @@ impl<'a> WatchVm<'a> {
                 if argument_count != 4 {
                     bail!("{name} requires exactly 4 arguments, got {argument_count}");
                 }
-                let block = integer(self.arg(index, 0)?, "block id")?;
+                let block = self.arg(index, 0)?;
                 let x = self.arg(index, 1)?;
                 let y = self.arg(index, 2)?;
                 let stride = self.arg(index, 3)?;
-                let slot = watch_memory_index(block, shifted_index(x, y, stride))?;
-                let old = slot.map_or(0.0, |slot| self.memory_get(block, slot));
+                let address = watch_cell(block, shifted_index(x, y, stride));
+                let old = self.read_cell(address);
                 let new = if name.starts_with("Increment") {
                     old + 1.0
                 } else {
                     old - 1.0
                 };
-                if let Some(slot) = slot {
+                if let Some((block, slot)) = address {
                     self.memory_set(block, slot, new, index)?;
                 }
                 self.record_diagnostic(|| {
-                    let slot = slot.map_or_else(|| "invalid".to_owned(), |slot| slot.to_string());
-                    format!("{name} node={index} block={block} x={x} y={y} stride={stride} index={slot} old={old} new={new}")
+                    format!("{name} node={index} cell={address:?} x={x} y={y} stride={stride} old={old} new={new}")
                 });
                 Ok(if name.contains("Pre") { old } else { new })
             }
@@ -2302,26 +2209,29 @@ impl<'a> WatchVm<'a> {
             | "DrawCurvedT" => {
                 let two_edges = matches!(name, "DrawCurvedBT" | "DrawCurvedLR");
                 let required = if two_edges { 16 } else { 14 };
-                if count != required && count != required + 3 {
-                    bail!(
-                        "{name} requires {required} or {} arguments, got {}",
-                        required + 3,
-                        count
-                    );
+                if count < required {
+                    bail!("{name} requires at least {required} arguments, got {count}");
                 }
-                let args = self.all_args(index)?;
+                // Missing z2..z4 are 0 and operands after them never run.
+                let mut args = [0.0; 19];
+                for (arg_index, value) in args.iter_mut().enumerate().take(count.min(required + 3))
+                {
+                    *value = self.arg(index, arg_index)?;
+                }
+                if !self.host_accepts(HostGate::Render) {
+                    return Ok(0.0);
+                }
                 // Match Draw's exact no-sprite sentinel after eager argument
                 // evaluation; other negative IDs still fail normal validation.
                 if args[0] == -1.0 {
                     return Ok(0.0);
                 }
-                let sprite_id = integer(args[0], "sprite id")?;
-                let sprite_id =
-                    u32::try_from(sprite_id).context("sprite id is outside u32 range")?;
-                let segment_count = index_of(args[11])?;
-                if !(1..=4096).contains(&segment_count) {
-                    bail!("{name} segment count must be in 1..=4096");
-                }
+                // An id naming no sprite, or no segment, draws nothing.
+                let segment_count = to_index(args[11]).min(4096);
+                let Some(sprite_id) = resource_id(args[0]).filter(|_| segment_count >= 1) else {
+                    return Ok(0.0);
+                };
+                let segment_count = segment_count as usize;
                 let corners = [
                     [args[1], args[2]],
                     [args[3], args[4]],
@@ -2334,16 +2244,12 @@ impl<'a> WatchVm<'a> {
                     [[args[12], args[13]], [0.0, 0.0]]
                 };
                 let geometry = curved_sprite_patches(name, corners, controls, segment_count);
-                let z = if args.len() == required + 3 {
-                    [
-                        args[9],
-                        args[required],
-                        args[required + 1],
-                        args[required + 2],
-                    ]
-                } else {
-                    [args[9]; 4]
-                };
+                let z = [
+                    args[9],
+                    args[required],
+                    args[required + 1],
+                    args[required + 2],
+                ];
                 let provenance = DrawProvenance {
                     entity_id: self.context.entity_id,
                     archetype: self.context.entity_archetype.clone(),
@@ -2392,10 +2298,17 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "Draw" => {
-                if count != 11 && count != 14 {
-                    bail!("Draw requires 11 or 14 arguments, got {count}");
+                if count < 11 {
+                    bail!("Draw requires at least 11 arguments, got {count}");
                 }
-                let args = self.all_args(index)?;
+                // Missing z2..z4 are 0 and operands after the 14th never run.
+                let mut args = [0.0; 14];
+                for (arg_index, value) in args.iter_mut().enumerate().take(count.min(14)) {
+                    *value = self.arg(index, arg_index)?;
+                }
+                if !self.host_accepts(HostGate::Render) {
+                    return Ok(0.0);
+                }
                 // A controlled Sonolus v1.1.4 Watch oracle showed that the
                 // exact sprite sentinel -1 draws nothing and execution
                 // continues. Keep this narrowly scoped; other negative IDs
@@ -2403,9 +2316,9 @@ impl<'a> WatchVm<'a> {
                 if args[0] == -1.0 {
                     return Ok(0.0);
                 }
-                let sprite_id = integer(args[0], "sprite id")?;
-                let sprite_id =
-                    u32::try_from(sprite_id).context("sprite id is outside u32 range")?;
+                let Some(sprite_id) = resource_id(args[0]) else {
+                    return Ok(0.0);
+                };
                 self.display_list.sprites.push(SpriteDraw {
                     sprite_id,
                     corners: [
@@ -2414,12 +2327,7 @@ impl<'a> WatchVm<'a> {
                         [args[5], args[6]],
                         [args[7], args[8]],
                     ],
-                    z: [
-                        args[9],
-                        *args.get(11).unwrap_or(&args[9]),
-                        *args.get(12).unwrap_or(&args[9]),
-                        *args.get(13).unwrap_or(&args[9]),
-                    ],
+                    z: [args[9], args[11], args[12], args[13]],
                     alpha: args[10],
                     source_uv: full_source_uv(),
                     provenance: Some(DrawProvenance {
@@ -2463,8 +2371,15 @@ impl<'a> WatchVm<'a> {
                 if count == 0 {
                     bail!("Spawn requires an archetype identifier");
                 }
-                let mut args = self.all_args(index)?.into_iter();
-                let archetype_id = integer(args.next().unwrap_or_default(), "archetype id")?;
+                let args = self.all_args(index)?;
+                if !self.host_accepts(HostGate::Spawn) {
+                    return Ok(0.0);
+                }
+                let mut args = args.into_iter();
+                let id = args.next().unwrap_or_default();
+                let Some(archetype_id) = spawn_archetype(id, self.context.archetype_count) else {
+                    return Ok(0.0);
+                };
                 self.spawn_queue.push(SpawnRequest {
                     archetype_id,
                     data: args.collect(),
@@ -2475,53 +2390,34 @@ impl<'a> WatchVm<'a> {
                 if count != 2 {
                     bail!("AddLifeScheduled requires 2 arguments, got {count}");
                 }
-                if self.context.lifecycle_stage != Some(0) {
+                let Some(stage) = self.context.lifecycle_stage else {
                     bail!("AddLifeScheduled may only be called during Watch preprocessing");
-                }
-                let value = self.arg(index, 0)?;
+                };
+                let value = life_value(self.arg(index, 0)?);
                 let time = self.arg(index, 1)?;
-                self.scheduled_life_changes.push(ScheduledLifeChange {
-                    value,
-                    time,
-                    requested_at: self.context.time,
-                });
+                if stage == LifecycleStage::Preprocess as u8 {
+                    self.scheduled_life_changes.push(ScheduledLifeChange {
+                        value,
+                        time,
+                        requested_at: self.context.time,
+                    });
+                }
                 Ok(0.0)
             }
+            // Watch ignores immediate and looped playback: only the scheduled
+            // forms act.
             "Play" => {
                 if count != 2 {
                     bail!("Play requires 2 arguments, got {count}");
                 }
-                let args = self.all_args(index)?;
-                self.audio_events.push(AudioEffectEvent::Play {
-                    clip_id: integer(args[0], "effect clip id")?,
-                    minimum_distance: args[1],
-                    requested_at: self.context.time,
-                });
+                self.all_args(index)?;
                 Ok(0.0)
             }
-            "PlayLooped" => {
+            "PlayLooped" | "StopLooped" => {
                 if count != 1 {
-                    bail!("PlayLooped requires 1 argument, got {count}");
+                    bail!("{name} requires 1 argument, got {count}");
                 }
-                let args = self.all_args(index)?;
-                let clip_id = integer(args[0], "effect clip id")?;
-                let instance_id = self.allocate_looped_effect_id()?;
-                self.audio_events.push(AudioEffectEvent::StartLoop {
-                    instance_id,
-                    clip_id,
-                    requested_at: self.context.time,
-                });
-                Ok(instance_id as f64)
-            }
-            "StopLooped" => {
-                if count != 1 {
-                    bail!("StopLooped requires 1 argument, got {count}");
-                }
-                let args = self.all_args(index)?;
-                self.audio_events.push(AudioEffectEvent::StopLoop {
-                    instance_id: integer(args[0], "looped effect instance id")?,
-                    requested_at: self.context.time,
-                });
+                self.all_args(index)?;
                 Ok(0.0)
             }
             "PlayScheduled" => {
@@ -2529,19 +2425,18 @@ impl<'a> WatchVm<'a> {
                     bail!("PlayScheduled requires 3 arguments, got {count}");
                 }
                 let args = self.all_args(index)?;
-                let clip_id = integer(args[0], "effect clip id")?;
-                if clip_id < 0 {
-                    bail!("effect clip id must be nonnegative, got {clip_id}");
-                }
                 let time = args[1];
                 let minimum_distance = args[2];
-                self.scheduled_effects.push(ScheduledEffect {
-                    clip_id,
-                    time,
-                    minimum_distance,
-                    requested_at: self.context.time,
-                    has_required_lead_time: time - self.context.time >= 0.5,
-                });
+                // A fractional clip id is not an error; an id naming no clip is silent.
+                if self.host_accepts(HostGate::Audio) && args[0] >= 0.0 {
+                    self.scheduled_effects.push(ScheduledEffect {
+                        clip_id: args[0] as i64,
+                        time,
+                        minimum_distance,
+                        requested_at: self.context.time,
+                        has_required_lead_time: time - self.context.time >= 0.5,
+                    });
+                }
                 Ok(0.0)
             }
             "PlayLoopedScheduled" => {
@@ -2549,35 +2444,38 @@ impl<'a> WatchVm<'a> {
                     bail!("PlayLoopedScheduled requires 2 arguments, got {count}");
                 }
                 let args = self.all_args(index)?;
-                let clip_id = integer(args[0], "effect clip id")?;
-                if clip_id < 0 {
-                    bail!("effect clip id must be nonnegative, got {clip_id}");
-                }
+                let Some(clip) = resource_id(args[0])
+                    .filter(|clip| self.context.effect_clips.contains(clip))
+                    .filter(|_| self.host_accepts(HostGate::Audio))
+                else {
+                    return Ok(0.0);
+                };
                 let start_time = args[1];
-                let instance_id = self.allocate_looped_effect_id()?;
+                let handle = self.next_instance_handle();
                 self.scheduled_looped_effects.push(ScheduledLoopedEffect {
-                    instance_id,
-                    clip_id,
+                    instance_id: i64::from(handle.to_bits()),
+                    clip_id: i64::from(clip),
                     start_time,
                     requested_at: self.context.time,
                     has_required_lead_time: start_time - self.context.time >= 0.5,
                 });
-                Ok(instance_id as f64)
+                Ok(f64::from(handle))
             }
             "StopLoopedScheduled" => {
                 if count != 2 {
                     bail!("StopLoopedScheduled requires 2 arguments, got {count}");
                 }
                 let args = self.all_args(index)?;
-                let instance_id = integer(args[0], "looped effect instance id")?;
                 let end_time = args[1];
-                self.scheduled_looped_effect_stops
-                    .push(ScheduledLoopedEffectStop {
-                        instance_id,
-                        end_time,
-                        requested_at: self.context.time,
-                        has_required_lead_time: end_time - self.context.time >= 0.5,
-                    });
+                if self.host_accepts(HostGate::Audio) {
+                    self.scheduled_looped_effect_stops
+                        .push(ScheduledLoopedEffectStop {
+                            instance_id: i64::from((args[0] as f32).to_bits()),
+                            end_time,
+                            requested_at: self.context.time,
+                            has_required_lead_time: end_time - self.context.time >= 0.5,
+                        });
+                }
                 Ok(0.0)
             }
             "DestroyParticleEffect" => {
@@ -2586,13 +2484,19 @@ impl<'a> WatchVm<'a> {
                     bail!("DestroyParticleEffect requires 1 argument, got {}", count);
                 }
                 let args = self.all_args(index)?;
-                let particle_id = integer(args[0], "particle effect instance id")?;
-                self.context
-                    .particle_instances
-                    .write()
-                    .map_err(|_| anyhow::anyhow!("particle instance state lock was poisoned"))?
-                    .instances
-                    .remove(&particle_id);
+                if !self.host_accepts(HostGate::Particle) {
+                    return Ok(0.0);
+                }
+                let particle_id = {
+                    let mut state = self.context.particle_instances.write().map_err(|_| {
+                        anyhow::anyhow!("particle instance state lock was poisoned")
+                    })?;
+                    let Some(id) = state.handles.remove(&(args[0] as f32).to_bits()) else {
+                        return Ok(0.0);
+                    };
+                    state.instances.remove(&id);
+                    id
+                };
                 self.destroyed_particle_effects
                     .push(DestroyedParticleEffect { particle_id });
                 self.particle_events.push(ParticleEffectEvent::Destroy {
@@ -2606,7 +2510,21 @@ impl<'a> WatchVm<'a> {
                     bail!("MoveParticleEffect requires 9 arguments, got {}", count);
                 }
                 let args = self.all_args(index)?;
-                let instance_id = integer(args[0], "particle effect instance id")?;
+                if !self.host_accepts(HostGate::Particle) {
+                    return Ok(0.0);
+                }
+                let handle = (args[0] as f32).to_bits();
+                let Some(instance_id) = self
+                    .context
+                    .particle_instances
+                    .read()
+                    .map_err(|_| anyhow::anyhow!("particle instance state lock was poisoned"))?
+                    .handles
+                    .get(&handle)
+                    .copied()
+                else {
+                    return Ok(0.0);
+                };
                 let corners = [
                     [args[1], args[2]],
                     [args[3], args[4]],
@@ -2635,14 +2553,13 @@ impl<'a> WatchVm<'a> {
                     bail!("SpawnParticleEffect requires 11 arguments, got {}", count);
                 }
                 let args = self.all_args(index)?;
-                let effect_id = integer(args[0], "particle effect id")?;
-                if effect_id < 0 {
-                    // A missing particle binding is represented by -1 in
-                    // WatchData generated by engines. The SDB reference
-                    // returns 0 when the requested effect ID is absent; do
-                    // not allocate an instance for this sentinel.
+                let Some(effect_id) = resource_id(args[0])
+                    .filter(|id| self.context.particle_effects.contains(id))
+                    .filter(|_| self.host_accepts(HostGate::Particle))
+                    .map(i64::from)
+                else {
                     return Ok(0.0);
-                }
+                };
                 let corners = [
                     [args[1], args[2]],
                     [args[3], args[4]],
@@ -2652,9 +2569,9 @@ impl<'a> WatchVm<'a> {
                 let duration = args[9];
                 let is_looped = args[10] != 0.0;
 
-                // The specification requires a unique instance identifier but
-                // leaves its numeric origin unspecified. Allocate monotonically
-                // from zero so identifiers are unique and deterministic.
+                // The engine sees a random handle. The host keeps its own
+                // increasing id, which orders and seeds the particles.
+                let handle = self.next_instance_handle();
                 let instance = {
                     let mut state = self.context.particle_instances.write().map_err(|_| {
                         anyhow::anyhow!("particle instance state lock was poisoned")
@@ -2674,54 +2591,35 @@ impl<'a> WatchVm<'a> {
                         is_looped,
                         spawned_at: self.context.time,
                     };
+                    state.handles.insert(handle.to_bits(), instance_id);
                     state.instances.insert(instance_id, instance.clone());
                     instance
                 };
                 self.particle_events
                     .push(ParticleEffectEvent::Spawn(instance.clone()));
-                Ok(instance.instance_id as f64)
+                Ok(f64::from(handle))
             }
             "Copy" => {
                 if count != 5 {
                     bail!("Copy requires exactly five arguments, got {count}");
                 }
-                let source_block = integer(self.arg(index, 0)?, "Copy source block")?;
-                let source_index = index_of(self.arg(index, 1)?)?;
-                let destination_block = integer(self.arg(index, 2)?, "Copy destination block")?;
-                let destination_index = index_of(self.arg(index, 3)?)?;
-                let count = integer(self.arg(index, 4)?, "Copy count")?;
-                let count = usize::try_from(count).context("Copy count must be non-negative")?;
-                source_index
-                    .checked_add(count)
-                    .context("Copy source range overflows address space")?;
-                destination_index
-                    .checked_add(count)
-                    .context("Copy destination range overflows address space")?;
-
-                // Snapshot the source before writing so both overlap directions
-                // preserve the original source values as the Sonolus spec requires.
-                let mut values = Vec::new();
-                values
-                    .try_reserve_exact(count)
-                    .context("unable to allocate Copy source snapshot")?;
-                for offset in 0..count {
-                    values.push(self.memory_get(source_block, source_index + offset));
+                let mut operands = [0.0; 5];
+                for (arg_index, value) in operands.iter_mut().enumerate() {
+                    *value = self.arg(index, arg_index)?;
                 }
-                for (offset, value) in values.into_iter().enumerate() {
-                    self.memory_set(destination_block, destination_index + offset, value, index)?;
-                }
+                self.copy_memory(operands, index)?;
                 Ok(0.0)
             }
+            // The result is the deciding operand's own value, so -0 survives.
             "And" => {
-                let argument_count = self.nodes[index].args.len();
-                if argument_count == 0 {
+                if count == 0 {
                     bail!("And requires at least one argument");
                 }
                 let mut result = 0.0;
-                for argument in 0..argument_count {
+                for argument in 0..count {
                     result = self.arg(index, argument)?;
                     if result == 0.0 {
-                        return Ok(0.0);
+                        break;
                     }
                 }
                 Ok(result)
@@ -2730,13 +2628,14 @@ impl<'a> WatchVm<'a> {
                 if count == 0 {
                     bail!("Or requires at least one argument");
                 }
+                let mut result = 0.0;
                 for argument in 0..count {
-                    let value = self.arg(index, argument)?;
-                    if value != 0.0 {
-                        return Ok(value);
+                    result = self.arg(index, argument)?;
+                    if result != 0.0 {
+                        break;
                     }
                 }
-                Ok(0.0)
+                Ok(result)
             }
             "Add" | "Multiply" => {
                 let args = self.all_args(index)?;
@@ -2764,9 +2663,9 @@ impl<'a> WatchVm<'a> {
             "Min" | "Max" => {
                 let (lhs, rhs) = binary(self)?;
                 Ok(if name == "Min" {
-                    lhs.min(rhs)
+                    minimum(lhs, rhs)
                 } else {
-                    lhs.max(rhs)
+                    maximum(lhs, rhs)
                 })
             }
             "Mod" | "Rem" => {
@@ -2891,8 +2790,8 @@ impl<'a> WatchVm<'a> {
                             0.0
                         }
                     }
-                    "Radian" => value.to_radians(),
-                    "Degree" => value.to_degrees(),
+                    "Radian" => radians(value),
+                    "Degree" => degrees(value),
                     "Arcsin" => value.asin(),
                     "Arccos" => value.acos(),
                     "Tan" => value.tan(),
@@ -2928,18 +2827,10 @@ impl<'a> WatchVm<'a> {
                 }
                 let (x, a, b) = (args[0], args[1], args[2]);
                 let result = match name {
-                    "Clamp" => {
-                        if x < a {
-                            a
-                        } else if x > b {
-                            b
-                        } else {
-                            x
-                        }
-                    }
+                    "Clamp" => clamp(x, a, b),
                     "Lerp" | "LerpClamped" => {
                         let t = if name == "LerpClamped" {
-                            b.clamp(0.0, 1.0)
+                            clamp_unit(b)
                         } else {
                             b
                         };
@@ -2949,7 +2840,7 @@ impl<'a> WatchVm<'a> {
                     // matching Lerp's endpoint-first convention.
                     "Unlerp" => single_divide(single_subtract(b, x), single_subtract(a, x)),
                     "UnlerpClamped" => {
-                        single_divide(single_subtract(b, x), single_subtract(a, x)).clamp(0.0, 1.0)
+                        clamp_unit(single_divide(single_subtract(b, x), single_subtract(a, x)))
                     }
                     "Remap" | "RemapClamped" if args.len() == 5 => {
                         let (from_min, from_max, to_min, to_max, value) =
@@ -2958,12 +2849,13 @@ impl<'a> WatchVm<'a> {
                             single_subtract(value, from_min),
                             single_subtract(from_max, from_min),
                         );
-                        let t = if name == "RemapClamped" {
-                            t.clamp(0.0, 1.0)
+                        let value =
+                            single_add(to_min, single_multiply(single_subtract(to_max, to_min), t));
+                        if name == "RemapClamped" {
+                            clamp_between(value, to_min, to_max)
                         } else {
-                            t
-                        };
-                        single_add(to_min, single_multiply(single_subtract(to_max, to_min), t))
+                            value
+                        }
                     }
                     _ => bail!("{name} requires five arguments"),
                 };
@@ -2994,7 +2886,7 @@ impl<'a> WatchVm<'a> {
                 ) {
                     bail!("unsupported Watch function {name} at node {index}");
                 }
-                Ok(ease_curve(family, direction, value))
+                Ok(ease_instruction(family, direction, value))
             }
             _ => {
                 if self.experimental_mode != crate::experimental_vm::RuntimeMode::Strict {
@@ -3123,12 +3015,14 @@ impl<'a> WatchVm<'a> {
     }
 
     /// `Draw` once its arguments are known, for the compiled paths.
-    fn push_draw(&mut self, vals: &[f64; 14], count: usize, node: usize) -> Result<f64> {
-        if vals[0] == -1.0 {
+    /// `vals` holds all 14 operands; missing ones are already 0.
+    fn push_draw(&mut self, vals: &[f64; 14], node: usize) -> Result<f64> {
+        if !self.host_accepts(HostGate::Render) || vals[0] == -1.0 {
             return Ok(0.0);
         }
-        let sprite_id = integer(vals[0], "sprite id")?;
-        let sprite_id = u32::try_from(sprite_id).context("sprite id is outside u32 range")?;
+        let Some(sprite_id) = resource_id(vals[0]) else {
+            return Ok(0.0);
+        };
         self.display_list.sprites.push(SpriteDraw {
             sprite_id,
             corners: [
@@ -3137,11 +3031,7 @@ impl<'a> WatchVm<'a> {
                 [vals[5], vals[6]],
                 [vals[7], vals[8]],
             ],
-            z: if count == 14 {
-                [vals[9], vals[11], vals[12], vals[13]]
-            } else {
-                [vals[9]; 4]
-            },
+            z: [vals[9], vals[11], vals[12], vals[13]],
             alpha: vals[10],
             source_uv: full_source_uv(),
             provenance: Some(DrawProvenance {
@@ -3154,6 +3044,15 @@ impl<'a> WatchVm<'a> {
             trace: None,
         });
         Ok(0.0)
+    }
+
+    #[inline(always)]
+    fn read_fast(&self, cell: Option<(i64, usize)>, refs: FastReadRefs<'_>) -> f64 {
+        match cell {
+            Some((block, _)) if self.entity_blocks_hidden(block) => 0.0,
+            Some((block, slot)) => self.memory_get_fast(block, slot, refs),
+            None => 0.0,
+        }
     }
 
     #[inline(always)]
@@ -3242,7 +3141,7 @@ impl<'a> WatchVm<'a> {
             }
             let block = i64::from((node.payload >> 32) as u32 as i32);
             let slot = (node.payload & 0xffff_ffff) as usize;
-            return Ok(watch_single(self.memory_get_fast(block, slot, refs)));
+            return Ok(watch_single(self.read_fast(Some((block, slot)), refs)));
         }
         if node.op == WatchOp::SetConst {
             // Accounts for Set + Const(block) + Const(slot) identically, then evaluates value.
@@ -3426,37 +3325,27 @@ impl<'a> WatchVm<'a> {
                 } else {
                     (Some(args[0]), args[1])
                 };
-                self.block_depth += 1;
-                let loop_depth = self.block_depth;
-                let result = (|| -> Result<f64> {
-                    loop {
-                        if let Some(cond) = condition {
-                            if self.eval_compiled_arg(graph, cond, refs)? == 0.0 {
-                                return Ok(0.0);
-                            }
+                loop {
+                    if let Some(cond) = condition {
+                        let test = self.eval_compiled_arg(graph, cond, refs)?;
+                        if test == 0.0 {
+                            return Ok(test);
                         }
-                        self.eval_compiled_arg(graph, body, refs)?;
                     }
-                })();
-                self.block_depth -= 1;
-                self.finish_execution_block(loop_depth, result)
+                    self.eval_compiled_arg(graph, body, refs)?;
+                }
             }
             WatchOp::DoWhile => {
                 if count != 2 {
                     bail!("DoWhile requires body and test arguments, got {count}");
                 }
-                self.block_depth += 1;
-                let loop_depth = self.block_depth;
-                let result = (|| -> Result<f64> {
-                    loop {
-                        self.eval_compiled_arg(graph, args[0], refs)?;
-                        if self.eval_compiled_arg(graph, args[1], refs)? == 0.0 {
-                            return Ok(0.0);
-                        }
+                loop {
+                    self.eval_compiled_arg(graph, args[0], refs)?;
+                    let test = self.eval_compiled_arg(graph, args[1], refs)?;
+                    if test == 0.0 {
+                        return Ok(test);
                     }
-                })();
-                self.block_depth -= 1;
-                self.finish_execution_block(loop_depth, result)
+                }
             }
             WatchOp::Block => {
                 if count != 1 {
@@ -3472,43 +3361,21 @@ impl<'a> WatchVm<'a> {
                 if count != 2 {
                     bail!("Break requires a block count and return value");
                 }
-                let break_count = index_of(self.eval_compiled_arg(graph, args[0], refs)?)?;
+                let levels = self.eval_compiled_arg(graph, args[0], refs)?;
                 let value = self.eval_compiled_arg(graph, args[1], refs)?;
-                if self.block_depth == 0 {
-                    bail!("Break executed outside a Block");
-                }
-                if break_count == 0 || break_count > self.block_depth {
-                    bail!(
-                        "Break count {break_count} is outside the active block depth {}",
-                        self.block_depth
-                    );
-                }
-                self.break_signal = Some((self.block_depth - break_count + 1, value));
-                Err(anyhow::Error::new(BreakUnwind))
+                self.leave_blocks(levels, value)
             }
             WatchOp::Get => {
                 let block = self.eval_compiled_arg(graph, args[0], refs)?;
                 let slot = self.eval_compiled_arg(graph, args[1], refs)?;
-                let Ok(block) = integer(block, "block id") else {
-                    return Ok(0.0);
-                };
-                let Ok(slot) = index_of(slot) else {
-                    return Ok(0.0);
-                };
-                Ok(self.memory_get_fast(block, slot, refs))
+                Ok(self.read_fast(watch_cell(block, to_index(slot)), refs))
             }
             WatchOp::GetShifted => {
                 let block = self.eval_compiled_arg(graph, args[0], refs)?;
                 let x = self.eval_compiled_arg(graph, args[1], refs)?;
                 let y = self.eval_compiled_arg(graph, args[2], refs)?;
                 let stride = self.eval_compiled_arg(graph, args[3], refs)?;
-                let Ok(block) = integer(block, "block id") else {
-                    return Ok(0.0);
-                };
-                let Ok(slot) = index_of(shifted_index(x, y, stride)) else {
-                    return Ok(0.0);
-                };
-                Ok(self.memory_get_fast(block, slot, refs))
+                Ok(self.read_fast(watch_cell(block, shifted_index(x, y, stride)), refs))
             }
             WatchOp::Set
             | WatchOp::SetAdd
@@ -3518,32 +3385,17 @@ impl<'a> WatchVm<'a> {
             | WatchOp::SetMod
             | WatchOp::SetRem
             | WatchOp::SetPower => {
-                let block = integer(self.eval_compiled_arg(graph, args[0], refs)?, "block id")?;
-                let slot =
-                    watch_memory_index(block, self.eval_compiled_arg(graph, args[1], refs)?)?;
-                let old = if op == WatchOp::Set {
-                    None
-                } else {
-                    Some(slot.map_or(0.0, |s| self.memory_get_fast(block, s, refs)))
-                };
+                let block = self.eval_compiled_arg(graph, args[0], refs)?;
+                let slot = self.eval_compiled_arg(graph, args[1], refs)?;
                 let value = self.eval_compiled_arg(graph, args[2], refs)?;
+                let cell = watch_cell(block, to_index(slot));
                 let result = if op == WatchOp::Set {
                     value
                 } else {
-                    let old = old.unwrap_or(0.0);
-                    match op {
-                        WatchOp::SetAdd => old + value,
-                        WatchOp::SetSubtract => old - value,
-                        WatchOp::SetMultiply => old * value,
-                        WatchOp::SetDivide => old / value,
-                        WatchOp::SetMod => mathematical_modulus(old, value)?,
-                        WatchOp::SetRem => remainder(old, value),
-                        WatchOp::SetPower => old.powf(value),
-                        _ => unreachable!(),
-                    }
+                    compiled_compound(op, self.read_fast(cell, refs), value)?
                 };
-                if let Some(s) = slot {
-                    self.memory_set_fast(block, s, result, index)?;
+                if let Some((block, slot)) = cell {
+                    self.memory_set_fast(block, slot, result, index)?;
                 }
                 Ok(result)
             }
@@ -3555,34 +3407,19 @@ impl<'a> WatchVm<'a> {
             | WatchOp::SetModShifted
             | WatchOp::SetRemShifted
             | WatchOp::SetPowerShifted => {
-                let block = integer(self.eval_compiled_arg(graph, args[0], refs)?, "block id")?;
+                let block = self.eval_compiled_arg(graph, args[0], refs)?;
                 let x = self.eval_compiled_arg(graph, args[1], refs)?;
                 let y = self.eval_compiled_arg(graph, args[2], refs)?;
                 let stride = self.eval_compiled_arg(graph, args[3], refs)?;
-                let slot = watch_memory_index(block, shifted_index(x, y, stride))?;
-                let old = if op == WatchOp::SetShifted {
-                    None
-                } else {
-                    Some(slot.map_or(0.0, |s| self.memory_get_fast(block, s, refs)))
-                };
                 let value = self.eval_compiled_arg(graph, args[4], refs)?;
+                let cell = watch_cell(block, shifted_index(x, y, stride));
                 let result = if op == WatchOp::SetShifted {
                     value
                 } else {
-                    let old = old.unwrap_or(0.0);
-                    match op {
-                        WatchOp::SetAddShifted => old + value,
-                        WatchOp::SetSubtractShifted => old - value,
-                        WatchOp::SetMultiplyShifted => old * value,
-                        WatchOp::SetDivideShifted => old / value,
-                        WatchOp::SetModShifted => mathematical_modulus(old, value)?,
-                        WatchOp::SetRemShifted => remainder(old, value),
-                        WatchOp::SetPowerShifted => old.powf(value),
-                        _ => unreachable!(),
-                    }
+                    compiled_compound(op, self.read_fast(cell, refs), value)?
                 };
-                if let Some(s) = slot {
-                    self.memory_set_fast(block, s, result, index)?;
+                if let Some((block, slot)) = cell {
+                    self.memory_set_fast(block, slot, result, index)?;
                 }
                 Ok(result)
             }
@@ -3593,17 +3430,17 @@ impl<'a> WatchVm<'a> {
                 if count != 2 {
                     bail!("increment/decrement requires exactly 2 arguments, got {count}");
                 }
-                let block = integer(self.eval_compiled_arg(graph, args[0], refs)?, "block id")?;
-                let slot =
-                    watch_memory_index(block, self.eval_compiled_arg(graph, args[1], refs)?)?;
-                let old = slot.map_or(0.0, |s| self.memory_get_fast(block, s, refs));
+                let block = self.eval_compiled_arg(graph, args[0], refs)?;
+                let slot = self.eval_compiled_arg(graph, args[1], refs)?;
+                let cell = watch_cell(block, to_index(slot));
+                let old = self.read_fast(cell, refs);
                 let new = if matches!(op, WatchOp::IncrementPre | WatchOp::IncrementPost) {
                     old + 1.0
                 } else {
                     old - 1.0
                 };
-                if let Some(s) = slot {
-                    self.memory_set_fast(block, s, new, index)?;
+                if let Some((block, slot)) = cell {
+                    self.memory_set_fast(block, slot, new, index)?;
                 }
                 Ok(
                     if matches!(op, WatchOp::IncrementPre | WatchOp::DecrementPre) {
@@ -3664,7 +3501,7 @@ impl<'a> WatchVm<'a> {
                 let mut acc = watch_single(self.eval_compiled_arg(graph, first, refs)?);
                 for &child in rest {
                     let v = watch_single(self.eval_compiled_arg(graph, child, refs)?);
-                    acc = watch_single(acc.powf(v));
+                    acc = watch_single(power(acc, v));
                 }
                 Ok(acc)
             }
@@ -3697,9 +3534,9 @@ impl<'a> WatchVm<'a> {
                 let lhs = self.eval_compiled_arg(graph, args[0], refs)?;
                 let rhs = self.eval_compiled_arg(graph, args[1], refs)?;
                 Ok(if op == WatchOp::Min {
-                    lhs.min(rhs)
+                    minimum(lhs, rhs)
                 } else {
-                    lhs.max(rhs)
+                    maximum(lhs, rhs)
                 })
             }
             WatchOp::Equal
@@ -3731,7 +3568,7 @@ impl<'a> WatchVm<'a> {
                 for &child in args {
                     result = self.eval_compiled_arg(graph, child, refs)?;
                     if result == 0.0 {
-                        return Ok(0.0);
+                        break;
                     }
                 }
                 Ok(result)
@@ -3740,13 +3577,14 @@ impl<'a> WatchVm<'a> {
                 if count == 0 {
                     bail!("Or requires at least one argument");
                 }
+                let mut result = 0.0;
                 for &child in args {
-                    let value = self.eval_compiled_arg(graph, child, refs)?;
-                    if value != 0.0 {
-                        return Ok(value);
+                    result = self.eval_compiled_arg(graph, child, refs)?;
+                    if result != 0.0 {
+                        break;
                     }
                 }
-                Ok(0.0)
+                Ok(result)
             }
             WatchOp::Negate
             | WatchOp::Abs
@@ -3801,14 +3639,14 @@ impl<'a> WatchVm<'a> {
                     WatchOp::Arccos => v.acos(),
                     WatchOp::Arctan => v.atan(),
                     WatchOp::Log => v.ln(),
-                    WatchOp::EaseInQuad => ease_curve("Quad", "In", v),
-                    WatchOp::EaseOutQuad => ease_curve("Quad", "Out", v),
-                    WatchOp::EaseInOutQuad => ease_curve("Quad", "InOut", v),
-                    WatchOp::EaseOutInQuad => ease_curve("Quad", "OutIn", v),
-                    WatchOp::EaseInCubic => ease_curve("Cubic", "In", v),
-                    WatchOp::EaseOutCubic => ease_curve("Cubic", "Out", v),
-                    WatchOp::EaseInOutCubic => ease_curve("Cubic", "InOut", v),
-                    WatchOp::EaseOutInCubic => ease_curve("Cubic", "OutIn", v),
+                    WatchOp::EaseInQuad => ease_instruction("Quad", "In", v),
+                    WatchOp::EaseOutQuad => ease_instruction("Quad", "Out", v),
+                    WatchOp::EaseInOutQuad => ease_instruction("Quad", "InOut", v),
+                    WatchOp::EaseOutInQuad => ease_instruction("Quad", "OutIn", v),
+                    WatchOp::EaseInCubic => ease_instruction("Cubic", "In", v),
+                    WatchOp::EaseOutCubic => ease_instruction("Cubic", "Out", v),
+                    WatchOp::EaseInOutCubic => ease_instruction("Cubic", "InOut", v),
+                    WatchOp::EaseOutInCubic => ease_instruction("Cubic", "OutIn", v),
                     _ => unreachable!(),
                 })
             }
@@ -3827,13 +3665,7 @@ impl<'a> WatchVm<'a> {
                 let x = self.eval_compiled_arg(graph, args[0], refs)?;
                 let a = self.eval_compiled_arg(graph, args[1], refs)?;
                 let b = self.eval_compiled_arg(graph, args[2], refs)?;
-                Ok(if x < a {
-                    a
-                } else if x > b {
-                    b
-                } else {
-                    x
-                })
+                Ok(clamp(x, a, b))
             }
             WatchOp::Lerp | WatchOp::LerpClamped => {
                 if count != 3 {
@@ -3843,7 +3675,7 @@ impl<'a> WatchVm<'a> {
                 let a = self.eval_compiled_arg(graph, args[1], refs)?;
                 let b = self.eval_compiled_arg(graph, args[2], refs)?;
                 let t = if op == WatchOp::LerpClamped {
-                    b.clamp(0.0, 1.0)
+                    clamp_unit(b)
                 } else {
                     b
                 };
@@ -3858,7 +3690,7 @@ impl<'a> WatchVm<'a> {
                 let b = self.eval_compiled_arg(graph, args[2], refs)?;
                 let t = single_divide(single_subtract(b, x), single_subtract(a, x));
                 Ok(if op == WatchOp::UnlerpClamped {
-                    t.clamp(0.0, 1.0)
+                    clamp_unit(t)
                 } else {
                     t
                 })
@@ -3876,30 +3708,23 @@ impl<'a> WatchVm<'a> {
                     single_subtract(value, from_min),
                     single_subtract(from_max, from_min),
                 );
-                let t = if op == WatchOp::RemapClamped {
-                    t.clamp(0.0, 1.0)
+                let value = single_add(to_min, single_multiply(single_subtract(to_max, to_min), t));
+                Ok(if op == WatchOp::RemapClamped {
+                    clamp_between(value, to_min, to_max)
                 } else {
-                    t
-                };
-                Ok(single_add(
-                    to_min,
-                    single_multiply(single_subtract(to_max, to_min), t),
-                ))
+                    value
+                })
             }
             WatchOp::HasSkinSprite | WatchOp::HasEffectClip | WatchOp::HasParticleEffect => {
                 if count != 1 {
                     bail!("Has* requires exactly one argument, got {count}");
                 }
-                let resource =
-                    integer(self.eval_compiled_arg(graph, args[0], refs)?, "resource id")?;
-                let exists = match op {
-                    WatchOp::HasSkinSprite => u32::try_from(resource)
-                        .is_ok_and(|id| self.context.skin_sprites.contains(&id)),
-                    WatchOp::HasEffectClip => u32::try_from(resource)
-                        .is_ok_and(|id| self.context.effect_clips.contains(&id)),
-                    _ => u32::try_from(resource)
-                        .is_ok_and(|id| self.context.particle_effects.contains(&id)),
-                };
+                let resource = resource_id(self.eval_compiled_arg(graph, args[0], refs)?);
+                let exists = resource.is_some_and(|id| match op {
+                    WatchOp::HasSkinSprite => self.context.skin_sprites.contains(&id),
+                    WatchOp::HasEffectClip => self.context.effect_clips.contains(&id),
+                    _ => self.context.particle_effects.contains(&id),
+                });
                 Ok(truth(exists))
             }
             WatchOp::BeatToTime => {
@@ -3931,20 +3756,34 @@ impl<'a> WatchVm<'a> {
                 self.context.time_to_timescale(time)
             }
             WatchOp::Draw => {
-                if count != 11 && count != 14 {
-                    bail!("Draw requires 11 or 14 arguments, got {count}");
+                if count < 11 {
+                    bail!("Draw requires at least 11 arguments, got {count}");
                 }
                 let mut vals = [0.0_f64; 14];
-                for (i, &child) in args.iter().enumerate() {
-                    vals[i] = self.eval_compiled_arg(graph, child, refs)?;
+                for (value, &child) in vals.iter_mut().zip(args) {
+                    *value = self.eval_compiled_arg(graph, child, refs)?;
                 }
-                self.push_draw(&vals, count, index)
+                self.push_draw(&vals, index)
             }
             WatchOp::Const | WatchOp::GetConst | WatchOp::SetConst | WatchOp::Generic => {
                 self.eval(index)
             }
         }
     }
+}
+
+fn compiled_compound(op: WatchOp, old: f64, value: f64) -> Result<f64> {
+    use WatchOp as Op;
+    Ok(match op {
+        Op::SetAdd | Op::SetAddShifted => old + value,
+        Op::SetSubtract | Op::SetSubtractShifted => old - value,
+        Op::SetMultiply | Op::SetMultiplyShifted => old * value,
+        Op::SetDivide | Op::SetDivideShifted => old / value,
+        Op::SetMod | Op::SetModShifted => mathematical_modulus(old, value)?,
+        Op::SetRem | Op::SetRemShifted => remainder(old, value),
+        Op::SetPower | Op::SetPowerShifted => power(old, value),
+        _ => unreachable!("only compound writes reach here"),
+    })
 }
 
 #[cfg(test)]

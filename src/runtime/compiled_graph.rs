@@ -1,4 +1,4 @@
-use crate::watch_memory_address::{index_of, integer, watch_memory_index};
+use crate::watch_memory_address::{to_index, watch_cell};
 use crate::watch_numeric::watch_single;
 
 /// Compact pre-resolved Watch execution graph built once per immutable
@@ -306,7 +306,7 @@ impl CompiledWatchGraph {
                         if bn.op == WatchOp::Const && sn.op == WatchOp::Const {
                             let bf = f64::from_bits(bn.payload);
                             let sf = f64::from_bits(sn.payload);
-                            if let (Ok(block), Ok(slot)) = (integer(bf, "block id"), index_of(sf)) {
+                            if let Some((block, slot)) = watch_cell(bf, to_index(sf)) {
                                 if let (Ok(b32), Ok(s32)) =
                                     (i32::try_from(block), u32::try_from(slot))
                                 {
@@ -329,8 +329,8 @@ impl CompiledWatchGraph {
                         if bn.op == WatchOp::Const && sn.op == WatchOp::Const {
                             let bf = f64::from_bits(bn.payload);
                             let sf = f64::from_bits(sn.payload);
-                            if let Ok(block) = integer(bf, "block id") {
-                                if let Ok(Some(slot)) = watch_memory_index(block, sf) {
+                            if let Some((block, slot)) = watch_cell(bf, to_index(sf)) {
+                                {
                                     if let (Ok(b32), Ok(s32)) =
                                         (i32::try_from(block), u32::try_from(slot))
                                     {

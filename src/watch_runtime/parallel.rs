@@ -50,7 +50,6 @@ pub(super) struct ParallelCallbackTask {
 pub(super) struct ParallelCallbackBatch {
     pub(super) nodes: Arc<Vec<crate::watch::EngineNode>>,
     pub(super) compiled_graph: Arc<crate::runtime::CompiledWatchGraph>,
-    pub(super) temporary_memory_floor: usize,
     pub(super) tasks: Vec<ParallelCallbackTask>,
     pub(super) global_memory: Memory,
     pub(super) context: VmContext,
@@ -247,8 +246,7 @@ fn execute_parallel_callback(
     worker_context: &mut VmContext,
 ) -> ParallelCallbackResult {
     let phase_start = batch.profiling.then(std::time::Instant::now);
-    let mut vm =
-        WatchVm::new_with_stack_floor(batch.nodes.as_slice(), batch.temporary_memory_floor);
+    let mut vm = WatchVm::new(batch.nodes.as_slice());
     vm.set_experimental_mode(batch.runtime_mode);
     if batch.runtime_mode == crate::experimental_vm::RuntimeMode::Strict {
         vm.set_compiled_graph(Some(&batch.compiled_graph));

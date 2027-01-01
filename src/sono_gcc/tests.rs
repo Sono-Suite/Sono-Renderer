@@ -260,9 +260,9 @@ fn host_operations_keep_order_laziness_memory_and_display_state() {
         {"value":7777}, {"value":0}, {"value":4},
         {"func":"Set", "args":[0,1,2]},
         {"func":"Get", "args":[0,1]},
-        {"value":7}, {"value":12.5}, {"func":"Play", "args":[5,6]},
+        {"value":7}, {"value":12.5}, {"func":"PlayScheduled", "args":[5,6,6]},
         {"value":1}, {"value":2}, {"value":99}, {"value":0.5},
-        {"func":"Play", "args":[10,11]}, {"func":"If", "args":[8,9,12]},
+        {"func":"PlayScheduled", "args":[10,11,11]}, {"func":"If", "args":[8,9,12]},
         {"value":1}, {"value":0}, {"value":0}, {"value":1},
         {"value":1}, {"value":1}, {"value":0}, {"value":1},
         {"value":0}, {"value":0}, {"value":1}, {"value":0},
@@ -276,7 +276,7 @@ fn host_operations_keep_order_laziness_memory_and_display_state() {
     let graph = CompiledWatchGraph::compile(&nodes);
     let compiled = check(&nodes, root, |vm| vm.context.time = 42.0, &graph);
     assert_eq!(
-        compiled.audio_events.len(),
+        compiled.scheduled_effects.len(),
         1,
         "the inactive If branch must stay lazy"
     );
@@ -451,8 +451,8 @@ fn compiled_temporary_writes_do_not_leak_into_the_next_callback() {
 }
 
 #[test]
-fn compiled_loops_are_break_levels() {
-    // Block(Execute(loop, 7)): Break(1) leaves the loop, not the Block, so 7.
+fn compiled_break_leaves_the_block_not_the_loop() {
+    // Only a Block is a Break level: Break(1, 5) in a loop makes the Block 5.
     let nodes: Vec<EngineNode> = serde_json::from_value(json!([
         {"value":1}, {"value":5}, {"value":7},
         {"func":"Break", "args":[0,1]},
@@ -474,7 +474,7 @@ fn compiled_loops_are_break_levels() {
         if native {
             vm.set_sono_gcc_program(Some(program.clone()));
         }
-        assert_eq!(vm.execute(12).unwrap(), 7.0, "native={native}");
+        assert_eq!(vm.execute(12).unwrap(), 5.0, "native={native}");
     }
 }
 

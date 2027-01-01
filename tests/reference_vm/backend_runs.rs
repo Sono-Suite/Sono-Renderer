@@ -286,64 +286,7 @@ fn backend_matrix_literal_tables_on_every_reachable_backend() {
 /// - `ignored-arguments`: 1.1.5 never runs DebugPause arguments; production errors.
 /// - `setter-result`: 1.1.5 stack pointer setters yield their operand; production yields 0.
 /// - `numeric-edge`: 1.1.5 rounds halves to even and resolves NaN ratios to a bound.
-const KNOWN_ARITY_DISCREPANCIES: &[(&str, &str)] = &[
-    ("TimeToScaledTime", "no-configured-map"),
-    ("TimeToStartingScaledTime", "no-configured-map"),
-    ("DestroyParticleEffect", "non-integer-id"),
-    ("Play", "non-integer-id"),
-    ("PlayScheduled", "non-integer-id"),
-    ("Spawn", "non-integer-id"),
-    ("StopLooped", "non-integer-id"),
-    ("StopLoopedScheduled", "non-integer-id"),
-    ("HasEffectClip", "non-integer-id"),
-    ("HasParticleEffect", "non-integer-id"),
-    ("HasSkinSprite", "non-integer-id"),
-    ("StreamGetNextKey", "non-integer-id"),
-    ("StreamGetPreviousKey", "non-integer-id"),
-    ("StreamGetValue", "non-integer-id"),
-    ("StreamHas", "non-integer-id"),
-    ("StackSetFramePointer", "setter-result"),
-    ("StackSetPointer", "setter-result"),
-    ("Break", "outside-block"),
-    ("Copy", "non-exact-address"),
-    ("DecrementPost", "non-exact-address"),
-    ("DecrementPostShifted", "non-exact-address"),
-    ("DecrementPre", "non-exact-address"),
-    ("DecrementPreShifted", "non-exact-address"),
-    ("EaseInBack", "easing-binary32"),
-    ("EaseInCirc", "easing-binary32"),
-    ("EaseInElastic", "easing-binary32"),
-    ("EaseOutInElastic", "easing-binary32"),
-    ("EaseOutInExpo", "easing-binary32"),
-    ("IncrementPost", "non-exact-address"),
-    ("IncrementPostShifted", "non-exact-address"),
-    ("IncrementPre", "non-exact-address"),
-    ("IncrementPreShifted", "non-exact-address"),
-    ("PlayLooped", "non-integer-id"),
-    ("PlayLoopedScheduled", "non-integer-id"),
-    ("RemapClamped", "numeric-edge"),
-    ("Round", "numeric-edge"),
-    ("Set", "non-exact-address"),
-    ("SetAdd", "non-exact-address"),
-    ("SetAddShifted", "non-exact-address"),
-    ("SetDivide", "non-exact-address"),
-    ("SetDivideShifted", "non-exact-address"),
-    ("SetMod", "non-exact-address"),
-    ("SetModShifted", "non-exact-address"),
-    ("SetMultiply", "non-exact-address"),
-    ("SetMultiplyShifted", "non-exact-address"),
-    ("SetPower", "non-exact-address"),
-    ("SetPowerShifted", "non-exact-address"),
-    ("SetRem", "non-exact-address"),
-    ("SetRemShifted", "non-exact-address"),
-    ("SetShifted", "non-exact-address"),
-    ("SetSubtract", "non-exact-address"),
-    ("SetSubtractShifted", "non-exact-address"),
-    ("UnlerpClamped", "numeric-edge"),
-    ("DebugPause", "ignored-arguments"),
-    ("BeatToTime", "no-configured-map"),
-    ("BeatToStartingTime", "no-configured-map"),
-];
+const KNOWN_ARITY_DISCREPANCIES: &[(&str, &str)] = &[];
 
 /// Value and arity differential over every executed official name. RefVm is the
 /// reference; the interpreter and compiled graph must agree with it. Random
@@ -491,8 +434,8 @@ fn backend_sono_gcc_native_roots_match_reference_where_compiled() {
     let root_ids: Vec<usize> = roots.iter().map(|(_, _, r)| *r).collect();
     let native = sono_gcc_native_roots(&g.nodes, &root_ids)
         .expect("Sono-GCC batch compile (requires a native toolchain)");
-    // Recorded differences from 1.1.5 (NaN ratios); each must still reproduce.
-    let known = ["RemapClamped", "UnlerpClamped"];
+    // Recorded differences from 1.1.5; each must still reproduce.
+    let known: [&str; 0] = [];
     let mut reproduced = Vec::new();
     let mut mismatches = Vec::new();
     let mut native_count = 0;
@@ -566,28 +509,7 @@ fn findings_sono_gcc_switch_integer_fractional_discriminant() {
 /// `findings_dispositions.rs`; backend output is compared to them, never copied.
 /// Each mismatch must be listed as (backend, finding, name). The list fails on a new
 /// mismatch and on a stale entry. Listed items are reported for Phase 2, not fixed here.
-const KNOWN_BACKEND_FINDING_DISCREPANCIES: &[(&str, &str, &str)] = &[
-    (
-        "compiled-graph",
-        "B4-DV5",
-        "set_add_reads_old_value_after_value_operand",
-    ),
-    (
-        "sono-gcc",
-        "B4-DV5",
-        "set_add_reads_old_value_after_value_operand",
-    ),
-    (
-        "compiled-graph",
-        "B6-BR",
-        "break_leaves_the_enclosing_block_not_the_loop",
-    ),
-    (
-        "sono-gcc",
-        "B6-BR",
-        "break_leaves_the_enclosing_block_not_the_loop",
-    ),
-];
+const KNOWN_BACKEND_FINDING_DISCREPANCIES: &[(&str, &str, &str)] = &[];
 
 #[test]
 fn findings_compiled_graph_and_sono_gcc_agree_or_are_known() {

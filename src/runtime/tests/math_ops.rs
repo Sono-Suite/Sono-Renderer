@@ -683,7 +683,8 @@ mod watch_beat_time_conversion_tests {
     #[test]
     fn beat_to_time_integrates_piecewise_constant_bpm_across_boundaries() {
         for (beat, expected) in [
-            (-2.0, -1.0),
+            // Before the first change the BPM is 0.
+            (-2.0, f64::NEG_INFINITY),
             (0.0, 0.0),
             (2.0, 1.0),
             (4.0, 2.0),
@@ -805,17 +806,13 @@ mod watch_beat_time_conversion_tests {
     }
 
     #[test]
-    fn beat_conversion_functions_report_a_missing_bpm_map() {
-        for name in ["BeatToTime", "BeatToStartingTime"] {
+    fn beat_conversions_without_a_bpm_map_use_zero_bpm() {
+        for (name, expected) in [("BeatToTime", f64::INFINITY), ("BeatToStartingTime", 0.0)] {
             let nodes: Vec<EngineNode> = serde_json::from_value(json!([
                 {"value": 1.0}, {"func": name, "args": [0]}
             ]))
             .unwrap();
-            let error = WatchVm::new(&nodes).execute(1).unwrap_err();
-            assert!(
-                format!("{error:#}").contains("BPM map"),
-                "{name} must explain that the BPM map is required"
-            );
+            assert_eq!(WatchVm::new(&nodes).execute(1).unwrap(), expected, "{name}");
         }
     }
 }
@@ -827,8 +824,8 @@ mod watch_time_scale_conversion_tests {
     use serde_json::json;
 
     const TIMESCALE_MAP: [(f64, f64); 3] = [(-4.0, 2.0), (2.0, 0.5), (6.0, 3.0)];
-    // Exact integral of the piecewise-constant TIMESCALE_MAP, anchored at 0.
-    const SCALED_TIME_MAP: [(f64, f64); 4] = [(-4.0, -8.0), (0.0, 0.0), (2.0, 4.0), (6.0, 6.0)];
+    // Integral of TIMESCALE_MAP; the first change keeps its own time.
+    const SCALED_TIME_MAP: [(f64, f64); 3] = [(-4.0, -4.0), (2.0, 8.0), (6.0, 10.0)];
     const FUNCTIONS: [&str; 4] = [
         "TimeToScaledTime",
         "TimeToStartingScaledTime",
@@ -895,15 +892,15 @@ mod watch_time_scale_conversion_tests {
     #[test]
     fn scaled_time_integrates_each_active_timescale_across_positive_and_negative_ranges() {
         for (time, expected) in [
-            (-5.0, -9.0),
-            (-4.0, -8.0),
-            (-1.0, -2.0),
-            (0.0, 0.0),
-            (1.0, 2.0),
-            (2.0, 4.0),
-            (4.0, 5.0),
-            (6.0, 6.0),
-            (7.0, 9.0),
+            (-5.0, -5.0),
+            (-4.0, -4.0),
+            (-1.0, 2.0),
+            (0.0, 4.0),
+            (1.0, 6.0),
+            (2.0, 8.0),
+            (4.0, 9.0),
+            (6.0, 10.0),
+            (7.0, 13.0),
         ] {
             assert_close(
                 execute("TimeToScaledTime", time).unwrap(),
@@ -914,13 +911,13 @@ mod watch_time_scale_conversion_tests {
 
         for (time, expected) in [
             (-5.0, 0.0),
-            (-4.0, -8.0),
-            (0.0, -8.0),
-            (1.999, -8.0),
-            (2.0, 4.0),
-            (5.999, 4.0),
-            (6.0, 6.0),
-            (7.0, 6.0),
+            (-4.0, -4.0),
+            (0.0, -4.0),
+            (1.999, -4.0),
+            (2.0, 8.0),
+            (5.999, 8.0),
+            (6.0, 10.0),
+            (7.0, 10.0),
         ] {
             assert_close(
                 execute("TimeToStartingScaledTime", time).unwrap(),
@@ -933,8 +930,8 @@ mod watch_time_scale_conversion_tests {
     #[test]
     fn time_scale_conversion_functions_evaluate_their_argument_once() {
         for (name, expected) in [
-            ("TimeToScaledTime", 0.0),
-            ("TimeToStartingScaledTime", -8.0),
+            ("TimeToScaledTime", 4.0),
+            ("TimeToStartingScaledTime", -4.0),
             ("TimeToStartingTime", -4.0),
             ("TimeToTimeScale", 2.0),
         ] {
@@ -1879,11 +1876,12 @@ mod watch_clamp_tests {
     fn clamp_uses_documented_branch_order_for_reversed_and_non_finite_values() {
         assert_eq!(execute(f64::NEG_INFINITY, 0.0, 10.0), 0.0);
         assert_eq!(execute(f64::INFINITY, 0.0, 10.0), 10.0);
-        assert!(execute(f64::NAN, 0.0, 10.0).is_nan());
+        // The upper bound applies first, so a NaN value takes it.
+        assert_eq!(execute(f64::NAN, 0.0, 10.0), 10.0);
 
         for (x, minimum, maximum, expected) in [
             (5.0, 10.0, 0.0, 10.0),
-            (15.0, 10.0, 0.0, 0.0),
+            (15.0, 10.0, 0.0, 10.0),
             (5.0, f64::NAN, 10.0, 5.0),
             (15.0, f64::NAN, 10.0, 10.0),
             (5.0, 0.0, f64::NAN, 5.0),

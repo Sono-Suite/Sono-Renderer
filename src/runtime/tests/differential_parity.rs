@@ -297,7 +297,7 @@ fn differential_parity_denied_entity_memory_write_is_a_silent_skip_on_the_dense_
 fn differential_parity_entity_input_writes_follow_the_watch_policy() {
     use crate::watch_runtime::LifecycleStage as Stage;
 
-    // Entity Input (4004) is writable in every callback stage except updateSpawn.
+    // Entity Input (4004) is writable only during preprocessing.
     // Interpreter and compiled-graph evaluation must agree on the committed value.
     let nodes: Vec<EngineNode> = serde_json::from_value(json!([
         {"value": 4004}, {"value": 0}, {"value": 5.5},
@@ -316,10 +316,10 @@ fn differential_parity_entity_input_writes_follow_the_watch_policy() {
         Stage::Terminate,
     ];
     for stage in stages {
-        let expected_memory = if stage == Stage::UpdateSpawn {
-            -1.0
-        } else {
+        let expected_memory = if stage == Stage::Preprocess {
             5.5
+        } else {
+            -1.0
         };
 
         let mut vm_oracle = WatchVm::new(&nodes);

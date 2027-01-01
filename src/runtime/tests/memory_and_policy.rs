@@ -323,7 +323,8 @@ mod approximate_watch_operation_tests {
         assert_eq!(vm.execute(pointer).unwrap(), -2.0);
         assert_eq!(vm.execute(grow).unwrap(), 0.0);
         assert_eq!(vm.debug_events.len(), 1, "StackGrow evaluates size once");
-        assert_eq!(vm.execute(set_pointer).unwrap(), 0.0);
+        // The setters yield their operand; only the stored pointer is truncated.
+        assert_eq!(vm.execute(set_pointer).unwrap(), 5.75);
         assert_eq!(vm.execute(enter).unwrap(), 0.0);
         assert_eq!(vm.execute(frame_pointer).unwrap(), 6.0);
         // Official StackSetFrame page: returns the assigned value.
@@ -333,7 +334,7 @@ mod approximate_watch_operation_tests {
         assert_eq!(vm.execute(nested_leave).unwrap(), 0.0);
         assert_eq!(vm.execute(leave).unwrap(), 0.0);
         assert_eq!(vm.execute(pointer).unwrap(), 5.0);
-        assert_eq!(vm.execute(set_frame_pointer).unwrap(), 0.0);
+        assert_eq!(vm.execute(set_frame_pointer).unwrap(), 2.75);
         assert_eq!(vm.execute(frame_pointer_after_set).unwrap(), 2.0);
         assert_eq!(
             vm.memory.get(TEMPORARY_MEMORY_BLOCK, STACK_POINTER_SLOT),
@@ -353,12 +354,9 @@ mod approximate_watch_operation_tests {
         let mut collision = WatchVm::new(&collision_nodes);
         collision.execute(set_temp).unwrap();
         collision.execute(init).unwrap();
-        assert!(collision
-            .execute(push)
-            .map_err(error_chain)
-            .unwrap_err()
-            .contains("outside bounded Temporary Memory stack storage"));
-        assert_eq!(collision.memory.get(10000, STACK_DATA_END_SLOT), 91.0);
+        // The stack has no separate floor: it is a view of Temporary Memory.
+        assert_eq!(collision.execute(push).unwrap(), 0.0);
+        assert_eq!(collision.memory.get(10000, STACK_DATA_END_SLOT), 2.0);
         assert_eq!(
             super::watch_operation_implementation("StackSetFramePointer"),
             WatchOperationImplementation::Approximate
@@ -578,18 +576,6 @@ mod approximate_watch_operation_tests {
     }
 
     #[test]
-    fn cached_stack_floor_preserves_the_graph_analysis_result() {
-        let mut nodes = Vec::new();
-        let _set = call(&mut nodes, "Set", &[10000.0, 73.0, 1.0]);
-        let floor = super::temporary_memory_floor(&nodes);
-
-        let scanned = WatchVm::new(&nodes);
-        let cached = WatchVm::new_with_stack_floor(&nodes, floor);
-        assert_eq!(floor, 74);
-        assert_eq!(scanned.stack.stack_floor, cached.stack.stack_floor);
-    }
-
-    #[test]
     fn random_operations_are_seeded_bounded_and_family_warned_once() {
         let mut nodes = Vec::new();
         let random = call(&mut nodes, "Random", &[-3.5, 7.25]);
@@ -631,7 +617,9 @@ mod approximate_watch_operation_tests {
         let mut invalid = Vec::new();
         let reversed = call(&mut invalid, "Random", &[4.0, 3.0]);
         let mut invalid_vm = WatchVm::new(&invalid);
-        assert!(error_chain(invalid_vm.execute(reversed).unwrap_err()).contains("ordered"));
+        // Reversed bounds are not checked.
+        let value = invalid_vm.execute(reversed).unwrap();
+        assert!((3.0..=4.0).contains(&value));
     }
 
     #[test]
@@ -1118,7 +1106,7 @@ mod watch_set_arithmetic_tests {
     }
 
     #[test]
-    fn direct_set_read_modify_write_matches_expansion_with_mutating_operand() {
+    fn direct_set_read_modify_write_reads_memory_after_the_value_operand() {
         for (direct, arithmetic) in [
             ("SetAdd", "Add"),
             ("SetDivide", "Divide"),
@@ -1139,32 +1127,25 @@ mod watch_set_arithmetic_tests {
             direct_vm.memory.set(10000, 7, 9.0);
             let direct_result = direct_vm.execute(6).unwrap();
 
-            // Each official page defines the direct operation as an expansion
-            // whose Get reads the old value before its value expression runs.
-            let expansion_nodes: Vec<EngineNode> = serde_json::from_value(json!([
-                {"value": 10000.0}, {"value": 7.0},
-                {"func": "Get", "args": [0, 1]},
-                {"value": 10000.0}, {"value": 7.0}, {"value": 14.0},
-                {"func": "Set", "args": [3, 4, 5]},
-                {"func": arithmetic, "args": [2, 6]},
-                {"func": "Set", "args": [0, 1, 7]}
+            // Every operand runs before memory is read, so the old value is the
+            // 14 the value operand has just stored.
+            let literal_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 14.0}, {"func": arithmetic, "args": [0, 0]}
             ]))
             .unwrap();
-            let mut expansion_vm = WatchVm::new(&expansion_nodes);
-            expansion_vm.memory.set(10000, 7, 9.0);
-            let expansion_result = expansion_vm.execute(8).unwrap();
+            let expected = WatchVm::new(&literal_nodes).execute(1).unwrap();
 
-            assert_eq!(direct_result, expansion_result, "{direct} return");
+            assert_eq!(direct_result, expected, "{direct} return");
             assert_eq!(
                 direct_vm.memory.get(10000, 7),
-                expansion_vm.memory.get(10000, 7),
+                expected,
                 "{direct} final memory"
             );
         }
     }
 
     #[test]
-    fn shifted_set_read_modify_write_matches_expansion_with_mutating_operand() {
+    fn shifted_set_read_modify_write_reads_memory_after_the_value_operand() {
         for (direct, arithmetic) in [
             ("SetAddShifted", "Add"),
             ("SetDivideShifted", "Divide"),
@@ -1185,32 +1166,25 @@ mod watch_set_arithmetic_tests {
             direct_vm.memory.set(10000, 7, 9.0);
             let direct_result = direct_vm.execute(8).unwrap();
 
-            // GetShifted in the official expansion reads the original cell
-            // before the side-effecting value expression runs.
-            let expansion_nodes: Vec<EngineNode> = serde_json::from_value(json!([
-                {"value": 10000.0}, {"value": 1.0}, {"value": 2.0}, {"value": 3.0},
-                {"func": "GetShifted", "args": [0, 1, 2, 3]},
-                {"value": 10000.0}, {"value": 7.0}, {"value": 14.0},
-                {"func": "Set", "args": [5, 6, 7]},
-                {"func": arithmetic, "args": [4, 8]},
-                {"func": "SetShifted", "args": [0, 1, 2, 3, 9]}
+            // Every operand runs before memory is read, so the old value is the
+            // 14 the value operand has just stored.
+            let literal_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 14.0}, {"func": arithmetic, "args": [0, 0]}
             ]))
             .unwrap();
-            let mut expansion_vm = WatchVm::new(&expansion_nodes);
-            expansion_vm.memory.set(10000, 7, 9.0);
-            let expansion_result = expansion_vm.execute(10).unwrap();
+            let expected = WatchVm::new(&literal_nodes).execute(1).unwrap();
 
-            assert_eq!(direct_result, expansion_result, "{direct} return");
+            assert_eq!(direct_result, expected, "{direct} return");
             assert_eq!(
                 direct_vm.memory.get(10000, 7),
-                expansion_vm.memory.get(10000, 7),
+                expected,
                 "{direct} final memory"
             );
         }
     }
 
     #[test]
-    fn pointed_set_read_modify_write_matches_expansion_with_mutating_operand() {
+    fn pointed_set_read_modify_write_reads_memory_after_the_value_operand() {
         for (direct, arithmetic) in [
             ("SetAddPointed", "Add"),
             ("SetDividePointed", "Divide"),
@@ -1233,132 +1207,59 @@ mod watch_set_arithmetic_tests {
             direct_vm.memory.set(10000, 6, 9.0);
             let direct_result = direct_vm.execute(7).unwrap();
 
-            // GetPointed in the official expansion reads the original cell
-            // before the side-effecting value expression runs.
-            let expansion_nodes: Vec<EngineNode> = serde_json::from_value(json!([
-                {"value": 10000.0}, {"value": 0.0}, {"value": 2.0},
-                {"func": "GetPointed", "args": [0, 1, 2]},
-                {"value": 10000.0}, {"value": 6.0}, {"value": 14.0},
-                {"func": "Set", "args": [4, 5, 6]},
-                {"func": arithmetic, "args": [3, 7]},
-                {"func": "SetPointed", "args": [0, 1, 2, 8]}
+            // Every operand runs before memory is read, so the old value is the
+            // 14 the value operand has just stored.
+            let literal_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 14.0}, {"func": arithmetic, "args": [0, 0]}
             ]))
             .unwrap();
-            let mut expansion_vm = WatchVm::new(&expansion_nodes);
-            expansion_vm.memory.set(10000, 0, 10000.0);
-            expansion_vm.memory.set(10000, 1, 4.0);
-            expansion_vm.memory.set(10000, 6, 9.0);
-            let expansion_result = expansion_vm.execute(9).unwrap();
+            let expected = WatchVm::new(&literal_nodes).execute(1).unwrap();
 
-            assert_eq!(direct_result, expansion_result, "{direct} return");
+            assert_eq!(direct_result, expected, "{direct} return");
             assert_eq!(
                 direct_vm.memory.get(10000, 6),
-                expansion_vm.memory.get(10000, 6),
+                expected,
                 "{direct} final memory"
             );
         }
     }
 
     #[test]
-    fn plain_pointed_set_evaluates_pointer_before_value_expression() {
-        let direct_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+    fn plain_pointed_set_reads_the_pointer_after_its_value_operand() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
             {"value": 10000.0}, {"value": 0.0}, {"value": 0.0},
             {"value": 10000.0}, {"value": 1.0}, {"value": 7.0},
             {"func": "Set", "args": [3, 4, 5]},
             {"func": "SetPointed", "args": [0, 1, 2, 6]}
         ]))
         .unwrap();
-        let mut direct_vm = WatchVm::new(&direct_nodes);
-        direct_vm.memory.set(10000, 0, 10000.0);
-        direct_vm.memory.set(10000, 1, 5.0);
-        direct_vm.memory.set(10000, 5, 9.0);
-        direct_vm.memory.set(10000, 7, 71.0);
-        let direct_result = direct_vm.execute(7).unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, 10000.0);
+        vm.memory.set(10000, 1, 5.0);
+        vm.memory.set(10000, 5, 9.0);
 
-        // SetPointed is specified as Set(Get(id,index), Get(id,index+1)+offset, value).
-        // The expansion resolves both pointer cells before evaluating `value`.
-        let expansion_nodes: Vec<EngineNode> = serde_json::from_value(json!([
-            {"value": 10000.0}, {"value": 0.0},
-            {"func": "Get", "args": [0, 1]},
-            {"value": 1.0}, {"func": "Add", "args": [1, 3]},
-            {"func": "Get", "args": [0, 4]},
-            {"value": 0.0}, {"func": "Add", "args": [5, 6]},
-            {"value": 10000.0}, {"value": 1.0}, {"value": 7.0},
-            {"func": "Set", "args": [8, 9, 10]},
-            {"func": "Set", "args": [2, 7, 11]}
-        ]))
-        .unwrap();
-        let mut expansion_vm = WatchVm::new(&expansion_nodes);
-        expansion_vm.memory.set(10000, 0, 10000.0);
-        expansion_vm.memory.set(10000, 1, 5.0);
-        expansion_vm.memory.set(10000, 5, 9.0);
-        expansion_vm.memory.set(10000, 7, 71.0);
-        let expansion_result = expansion_vm.execute(12).unwrap();
-
-        assert_eq!(direct_result, expansion_result, "SetPointed return");
-        assert_eq!(
-            direct_vm.memory.get(10000, 1),
-            expansion_vm.memory.get(10000, 1)
-        );
-        assert_eq!(
-            direct_vm.memory.get(10000, 5),
-            expansion_vm.memory.get(10000, 5)
-        );
-        assert_eq!(
-            direct_vm.memory.get(10000, 7),
-            expansion_vm.memory.get(10000, 7)
-        );
+        assert_eq!(vm.execute(7).unwrap(), 7.0);
+        assert_eq!(vm.memory.get(10000, 5), 9.0);
+        assert_eq!(vm.memory.get(10000, 7), 7.0);
     }
 
     #[test]
-    fn plain_pointed_set_resolves_pointer_before_offset_expression() {
-        let direct_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+    fn plain_pointed_set_reads_the_pointer_after_its_offset_operand() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
             {"value": 10000.0}, {"value": 0.0},
             {"value": 10000.0}, {"value": 1.0}, {"value": 7.0},
             {"func": "Set", "args": [2, 3, 4]},
             {"value": 99.0}, {"func": "SetPointed", "args": [0, 1, 5, 6]}
         ]))
         .unwrap();
-        let mut direct_vm = WatchVm::new(&direct_nodes);
-        direct_vm.memory.set(10000, 0, 10000.0);
-        direct_vm.memory.set(10000, 1, 4.0);
-        direct_vm.memory.set(10000, 11, 71.0);
-        direct_vm.memory.set(10000, 14, 72.0);
-        let direct_result = direct_vm.execute(7).unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, 10000.0);
+        vm.memory.set(10000, 1, 4.0);
+        vm.memory.set(10000, 11, 71.0);
 
-        // The SetPointed expansion computes its block and index arguments
-        // before evaluating the offset expression.
-        let expansion_nodes: Vec<EngineNode> = serde_json::from_value(json!([
-            {"value": 10000.0}, {"value": 0.0},
-            {"func": "Get", "args": [0, 1]},
-            {"value": 1.0}, {"func": "Add", "args": [1, 3]},
-            {"func": "Get", "args": [0, 4]},
-            {"value": 10000.0}, {"value": 1.0}, {"value": 7.0},
-            {"func": "Set", "args": [6, 7, 8]},
-            {"func": "Add", "args": [5, 9]},
-            {"value": 99.0}, {"func": "Set", "args": [2, 10, 11]}
-        ]))
-        .unwrap();
-        let mut expansion_vm = WatchVm::new(&expansion_nodes);
-        expansion_vm.memory.set(10000, 0, 10000.0);
-        expansion_vm.memory.set(10000, 1, 4.0);
-        expansion_vm.memory.set(10000, 11, 71.0);
-        expansion_vm.memory.set(10000, 14, 72.0);
-        let expansion_result = expansion_vm.execute(12).unwrap();
-
-        assert_eq!(direct_result, expansion_result, "SetPointed return");
-        assert_eq!(
-            direct_vm.memory.get(10000, 1),
-            expansion_vm.memory.get(10000, 1)
-        );
-        assert_eq!(
-            direct_vm.memory.get(10000, 11),
-            expansion_vm.memory.get(10000, 11)
-        );
-        assert_eq!(
-            direct_vm.memory.get(10000, 14),
-            expansion_vm.memory.get(10000, 14)
-        );
+        assert_eq!(vm.execute(7).unwrap(), 99.0);
+        assert_eq!(vm.memory.get(10000, 11), 71.0);
+        assert_eq!(vm.memory.get(10000, 14), 99.0);
     }
 }
 
@@ -1464,12 +1365,11 @@ mod watch_get_function_tests {
             (4002, 1, 2, 4002.25),
             (4003, 2, 3, 4003.25),
             (4004, 2, 3, 4004.25),
-            (4005, 2, 3, 4005.25),
+            (4005, 0, 3, 4005.25),
             (4006, 2, 3, 4006.25),
             (4101, 2, 4, 4101.25),
             (4102, 2, 4, 4102.25),
             (4103, 2, 3, 4103.25),
-            (4104, 2, 3, 4104.25),
             (4105, 2, 3, 4105.25),
             (5000, 2, 3, 5000.25),
             (5001, 2, 3, 5001.25),
@@ -1547,8 +1447,7 @@ mod watch_set_block_access_tests {
     fn set_enforces_official_block_permissions_before_any_write_for_every_stage() {
         let blocks = [
             1000, 1001, 1002, 1003, 1004, 1005, 1006, 2000, 2001, 2002, 2003, 2004, 2005, 3000,
-            4000, 4001, 4002, 4003, 4004, 4005, 4006, 4101, 4102, 4103, 4104, 4105, 5000, 5001,
-            10000,
+            4000, 4001, 4002, 4003, 4004, 4005, 4006, 4101, 4102, 4103, 4105, 5000, 5001, 10000,
         ];
         let stages = [
             Stage::Preprocess,
@@ -1631,7 +1530,7 @@ mod watch_pointed_evaluation_tests {
     use serde_json::json;
 
     #[test]
-    fn get_pointed_resolves_pointer_before_offset_expression() {
+    fn get_pointed_reads_the_pointer_after_its_offset_operand() {
         let direct_nodes: Vec<EngineNode> = serde_json::from_value(json!([
             {"value": 10000.0}, {"value": 0.0},
             {"value": 10000.0}, {"value": 1.0}, {"value": 7.0},
@@ -1646,31 +1545,9 @@ mod watch_pointed_evaluation_tests {
         direct_vm.memory.set(10000, 14, 114.0);
         let direct_result = direct_vm.execute(6).unwrap();
 
-        // GetPointed is specified as Get(Get(id,index), Get(id,index+1)+offset).
-        // The pointer pair is read before the side-effecting offset expression.
-        let expansion_nodes: Vec<EngineNode> = serde_json::from_value(json!([
-            {"value": 10000.0}, {"value": 0.0},
-            {"func": "Get", "args": [0, 1]},
-            {"value": 1.0}, {"func": "Add", "args": [1, 3]},
-            {"func": "Get", "args": [0, 4]},
-            {"value": 10000.0}, {"value": 1.0}, {"value": 7.0},
-            {"func": "Set", "args": [6, 7, 8]},
-            {"func": "Add", "args": [5, 9]},
-            {"func": "Get", "args": [2, 10]}
-        ]))
-        .unwrap();
-        let mut expansion_vm = WatchVm::new(&expansion_nodes);
-        expansion_vm.memory.set(10000, 0, 10000.0);
-        expansion_vm.memory.set(10000, 1, 4.0);
-        expansion_vm.memory.set(10000, 11, 111.0);
-        expansion_vm.memory.set(10000, 14, 114.0);
-        let expansion_result = expansion_vm.execute(11).unwrap();
-
-        assert_eq!(direct_result, expansion_result, "GetPointed result");
-        assert_eq!(
-            direct_vm.memory.get(10000, 1),
-            expansion_vm.memory.get(10000, 1)
-        );
+        // The offset operand runs first and stores 7 in the base slot.
+        assert_eq!(direct_result, 114.0, "GetPointed result");
+        assert_eq!(direct_vm.memory.get(10000, 1), 7.0);
     }
 }
 

@@ -283,21 +283,15 @@ impl WatchVm<'_> {
     }
 }
 
-/// `Get`: an address that is not a valid block and index reads 0.
-fn read(block: f64, slot: f64) -> f32 {
-    with_host(|vm, _, refs| {
-        Ok(match (integer(block, "block id"), index_of(slot)) {
-            (Ok(block), Ok(slot)) => vm.memory_get_fast(block, slot, refs) as f32,
-            _ => 0.0,
-        })
-    })
+/// `Get`: an address that names nothing reads 0.
+fn read(block: f64, index: i32) -> f32 {
+    with_host(|vm, _, refs| Ok(vm.read_fast(watch_cell(block, index), refs) as f32))
 }
 
-/// `Set`: an address that is not a valid block and index is an error.
-fn write(block: f64, slot: f64, value: f32) -> f32 {
+/// `Set`: a write to an address that names nothing is skipped.
+fn write(block: f64, index: i32, value: f32) -> f32 {
     with_host(|vm, _, _| {
-        let block = integer(block, "block id")?;
-        if let Some(slot) = watch_memory_index(block, slot)? {
+        if let Some((block, slot)) = watch_cell(block, index) {
             vm.memory_set_fast(block, slot, f64::from(value), 0)?;
             if block == TEMPORARY_MEMORY_BLOCK {
                 vm.jit_publish_temporary();
@@ -312,12 +306,12 @@ fn write(block: f64, slot: f64, value: f32) -> f32 {
 
 #[no_mangle]
 pub extern "C" fn sono_jit_mem_get(block: f32, slot: f32) -> f32 {
-    read(block.into(), slot.into())
+    read(block.into(), to_index(slot.into()))
 }
 
 #[no_mangle]
 pub extern "C" fn sono_jit_mem_set(block: f32, slot: f32, value: f32) -> f32 {
-    write(block.into(), slot.into(), value)
+    write(block.into(), to_index(slot.into()), value)
 }
 
 #[no_mangle]
@@ -345,7 +339,7 @@ pub extern "C" fn sono_jit_mem_set_shifted(
 
 #[no_mangle]
 pub extern "C" fn sono_jit_pow(base: f32, exponent: f32) -> f32 {
-    f64::from(base).powf(f64::from(exponent)) as f32
+    power(base.into(), exponent.into()) as f32
 }
 
 #[no_mangle]
@@ -385,11 +379,11 @@ pub extern "C" fn sono_jit_eval(node: f32) -> f32 {
 
 /// `Draw`, whose arguments the compiled code has already stored in the context.
 #[no_mangle]
-pub extern "C" fn sono_jit_draw(node: f32, count: f32) -> f32 {
+pub extern "C" fn sono_jit_draw(node: f32, _count: f32) -> f32 {
     with_host(|vm, _, _| {
         // SAFETY: the compiled code stored the arguments and is waiting on this call.
         let arguments = unsafe { (*ctx()).draw }.map(f64::from);
-        vm.push_draw(&arguments, count as usize, node as usize)?;
+        vm.push_draw(&arguments, node as usize)?;
         Ok(0.0_f32)
     })
 }

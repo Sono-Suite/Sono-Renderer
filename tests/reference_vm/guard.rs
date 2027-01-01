@@ -138,7 +138,11 @@ const SCANNED_MODULES: &[(&str, &str)] = &[
 /// forbidden-helper and allowlist rules are not widened for reference code.
 /// Each entry must exist on disk; the completeness test fails on any other
 /// unclassified file.
-const COMPARISON_MODULES: &[&str] = &["backend_runs.rs", "mode_backends.rs"];
+const COMPARISON_MODULES: &[&str] = &[
+    "backend_runs.rs",
+    "conformance_sweep.rs",
+    "mode_backends.rs",
+];
 
 const ALLOWED_RENDERER_IMPORTS: &[&str] = &[
     "use renderer::runtime::WatchVm;",

@@ -3015,7 +3015,7 @@ mod tests {
     fn whole_chart_keeps_known_sfx_tail_and_rejects_unbounded_content() {
         let watch: WatchData = serde_json::from_value(serde_json::json!({
             "archetypes":[{"name":"Note","spawnTime":{"index":0},"despawnTime":{"index":1},"preprocess":{"index":2}}],
-            "nodes":[{"value":0},{"value":0.2},{"func":"Play","args":[0,0]}]
+            "nodes":[{"value":0},{"value":0.2},{"func":"PlayScheduled","args":[0,0,0]}]
         })).unwrap();
         let level: formats::LevelData = serde_json::from_value(
             serde_json::json!({"entities":[{"archetype":"Note","data":[]}]}),

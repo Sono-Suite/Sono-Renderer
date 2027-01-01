@@ -147,7 +147,8 @@ mod watch_draw_function_tests {
         ];
 
         for (values, expected_z) in [
-            (base.to_vec(), [9.0; 4]),
+            // A missing z2, z3 or z4 is 0.
+            (base.to_vec(), [9.0, 0.0, 0.0, 0.0]),
             (
                 [base.as_slice(), &[10.0, 11.0, 12.0]].concat(),
                 [9.0, 10.0, 11.0, 12.0],
@@ -237,18 +238,17 @@ mod watch_draw_function_tests {
     #[test]
     fn malformed_draw_arities_are_rejected_before_operand_evaluation() {
         let operations = [
-            ("Draw", 11, 14),
-            ("DrawCurvedB", 14, 17),
-            ("DrawCurvedBT", 16, 19),
-            ("DrawCurvedL", 14, 17),
-            ("DrawCurvedLR", 16, 19),
-            ("DrawCurvedR", 14, 17),
-            ("DrawCurvedT", 14, 17),
+            ("Draw", 11),
+            ("DrawCurvedB", 14),
+            ("DrawCurvedBT", 16),
+            ("DrawCurvedL", 14),
+            ("DrawCurvedLR", 16),
+            ("DrawCurvedR", 14),
+            ("DrawCurvedT", 14),
         ];
-        for (function, minimum, maximum) in operations {
-            for invalid_count in [minimum - 1, minimum + 1, maximum + 1] {
-                assert_invalid_arity_has_no_operand_effects(function, invalid_count);
-            }
+        for (function, minimum) in operations {
+            // Any count from the minimum up is accepted.
+            assert_invalid_arity_has_no_operand_effects(function, minimum - 1);
         }
     }
 }
@@ -354,14 +354,11 @@ mod watch_debug_function_tests {
 
     #[test]
     fn debug_functions_reject_argument_counts_outside_the_documented_contract() {
-        let cases: [(serde_json::Value, usize); 3] = [
+        // DebugPause takes any operands and never runs them.
+        let cases: [(serde_json::Value, usize); 2] = [
             (json!([{"func": "DebugLog", "args": []}]), 0),
             (
                 json!([{"value": 1.0}, {"func": "DebugLog", "args": [0, 0]}]),
-                1,
-            ),
-            (
-                json!([{"value": 1.0}, {"func": "DebugPause", "args": [0]}]),
                 1,
             ),
         ];
@@ -412,6 +409,7 @@ mod watch_audio_function_tests {
         let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
         let mut vm = WatchVm::new(&nodes);
         vm.context.time = 10.0;
+        vm.context.effect_clips.insert(10);
         let result = vm.execute(entry).unwrap();
 
         (
@@ -430,42 +428,18 @@ mod watch_audio_function_tests {
             invoke_audio_function("Play", &[7.0, 0.25]);
         assert_eq!(result, 0.0);
         assert_eq!(side_effect_total, 7.25);
-        assert_eq!(
-            events,
-            [AudioEffectEvent::Play {
-                clip_id: 7,
-                minimum_distance: 7.25,
-                requested_at: 10.0,
-            }]
-        );
-        assert!(scheduled.is_empty() && loop_starts.is_empty() && loop_stops.is_empty());
+        // Watch ignores immediate and looped playback; the operands still run.
+        assert!(events.is_empty() && scheduled.is_empty());
+        assert!(loop_starts.is_empty() && loop_stops.is_empty());
 
-        let (handle, side_effect_total, events, scheduled, loop_starts, loop_stops) =
-            invoke_audio_function("PlayLooped", &[8.0]);
-        assert_eq!(side_effect_total, 8.0);
-        assert_eq!(handle, handle.trunc());
-        assert_eq!(
-            events,
-            [AudioEffectEvent::StartLoop {
-                instance_id: handle as i64,
-                clip_id: 8,
-                requested_at: 10.0,
-            }]
-        );
-        assert!(scheduled.is_empty() && loop_starts.is_empty() && loop_stops.is_empty());
-
-        let (result, side_effect_total, events, scheduled, loop_starts, loop_stops) =
-            invoke_audio_function("StopLooped", &[12.0]);
-        assert_eq!(result, 0.0);
-        assert_eq!(side_effect_total, 12.0);
-        assert_eq!(
-            events,
-            [AudioEffectEvent::StopLoop {
-                instance_id: 12,
-                requested_at: 10.0,
-            }]
-        );
-        assert!(scheduled.is_empty() && loop_starts.is_empty() && loop_stops.is_empty());
+        for (name, operands, total) in [("PlayLooped", [8.0], 8.0), ("StopLooped", [12.0], 12.0)] {
+            let (result, side_effect_total, events, scheduled, loop_starts, loop_stops) =
+                invoke_audio_function(name, &operands);
+            assert_eq!(result, 0.0);
+            assert_eq!(side_effect_total, total);
+            assert!(events.is_empty() && scheduled.is_empty());
+            assert!(loop_starts.is_empty() && loop_stops.is_empty());
+        }
 
         let (result, side_effect_total, events, scheduled, loop_starts, loop_stops) =
             invoke_audio_function("PlayScheduled", &[9.0, 1.5, 0.125]);
@@ -486,12 +460,13 @@ mod watch_audio_function_tests {
         let (handle, side_effect_total, events, scheduled, loop_starts, loop_stops) =
             invoke_audio_function("PlayLoopedScheduled", &[10.0, 0.5]);
         assert_eq!(side_effect_total, 10.5);
-        assert_eq!(handle, handle.trunc());
+        // The handle is a random Single in [1, 2); the host knows it by its bits.
+        assert!((1.0..2.0).contains(&handle));
         assert!(events.is_empty() && scheduled.is_empty() && loop_stops.is_empty());
         assert_eq!(
             loop_starts,
             [ScheduledLoopedEffect {
-                instance_id: handle as i64,
+                instance_id: i64::from((handle as f32).to_bits()),
                 clip_id: 10,
                 start_time: 10.5,
                 requested_at: 10.0,
@@ -507,7 +482,7 @@ mod watch_audio_function_tests {
         assert_eq!(
             loop_stops,
             [ScheduledLoopedEffectStop {
-                instance_id: 10,
+                instance_id: i64::from(10.0_f32.to_bits()),
                 end_time: 10.5,
                 requested_at: 10.0,
                 has_required_lead_time: true,
@@ -568,27 +543,23 @@ mod watch_audio_function_tests {
         .unwrap();
         let mut vm = WatchVm::new(&nodes);
         vm.context.time = 10.0;
+        vm.context.effect_clips.insert(3);
 
-        let immediate = vm.execute(1).unwrap();
-        let scheduled = vm.execute(3).unwrap();
+        assert_eq!(vm.execute(1).unwrap(), 0.0);
+        let first = vm.execute(3).unwrap();
+        let second = vm.execute(3).unwrap();
 
-        assert_eq!(immediate, immediate.trunc());
-        assert_eq!(scheduled, scheduled.trunc());
-        assert_ne!(immediate, scheduled);
+        assert_ne!(first, second);
+        assert!(vm.audio_events.is_empty());
         let handles = vm
-            .audio_events
+            .scheduled_looped_effects
             .iter()
-            .filter_map(|event| match event {
-                AudioEffectEvent::StartLoop { instance_id, .. } => Some(*instance_id),
-                AudioEffectEvent::Play { .. } | AudioEffectEvent::StopLoop { .. } => None,
-            })
-            .chain(
-                vm.scheduled_looped_effects
-                    .iter()
-                    .map(|event| event.instance_id),
-            )
+            .map(|event| event.instance_id)
             .collect::<Vec<_>>();
-        assert_eq!(handles, [immediate as i64, scheduled as i64]);
+        assert_eq!(
+            handles,
+            [first, second].map(|handle| i64::from((handle as f32).to_bits()))
+        );
     }
 }
 
@@ -1003,7 +974,7 @@ mod watch_spawn_function_tests {
         //   0: 1.0
         //   1: 2.0
         //   2: 42.0
-        //   3: Break(1, 42)        -- unmatched outside Block
+        //   3: Break(1, 42)        -- outside Block, ignored
         //   4: Add(1, 2)           -- simple clean expression (3.0)
         //   5: Block(Add(1, 2))    -- clean Block (3.0)
         let nodes: Vec<EngineNode> = serde_json::from_value(json!([
@@ -1017,14 +988,15 @@ mod watch_spawn_function_tests {
         .unwrap();
         let compiled_graph = CompiledWatchGraph::compile(&nodes);
 
-        // 1. After an unmatched Break unwind error, reusing the same WatchVm executes cleanly.
+        // 1. After an unmatched Break, reusing the same WatchVm executes cleanly.
         let mut ref_vm = WatchVm::new(&nodes);
         ref_vm.compiled_graph = None;
         let mut fast_vm = WatchVm::new(&nodes);
         fast_vm.compiled_graph = Some(&compiled_graph);
 
-        assert!(ref_vm.execute(3).is_err());
-        assert!(fast_vm.execute(3).is_err());
+        // A Break with no enclosing Block leaves nothing and yields its value.
+        assert_eq!(ref_vm.execute(3).unwrap(), 42.0);
+        assert_eq!(fast_vm.execute(3).unwrap(), 42.0);
 
         let ref_after_break = ref_vm.execute(5).unwrap();
         let fast_after_break = fast_vm.execute(5).unwrap();

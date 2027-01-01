@@ -46,7 +46,10 @@ const KNOWN_DIVERGENCES = [];
 
 // Callbacks the JIT does not compile (recorded by the emitter as compiled: false). Listed with
 // the unsupported op reported by the emitter. Not a semantic verdict on the JIT.
-const KNOWN_NOT_COMPILED = [];
+const KNOWN_NOT_COMPILED = [
+  // Copy runs in the host: the compiled module without host imports leaves it out.
+  { finding: "B4-DV1", name: "copy_returns_zero_and_copies_range", unsupported_op: "Copy" },
+];
 
 const SCOPE_FINDINGS = new Set([
   "B2-D1",

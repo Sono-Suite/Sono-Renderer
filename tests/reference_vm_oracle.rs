@@ -28,6 +28,8 @@ mod backend_runs;
 mod block_write_permissions;
 #[path = "reference_vm/composition.rs"]
 mod composition;
+#[path = "reference_vm/conformance_sweep.rs"]
+mod conformance_sweep;
 #[path = "reference_vm/control_flow_compat.rs"]
 mod control_flow_compat;
 #[path = "reference_vm/curved_and_scheduled.rs"]
