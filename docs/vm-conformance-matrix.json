@@ -796,10 +796,11 @@
         "boundary predicate and time anchor as BeatToTime"
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
-      "testing_vm_accepted_arities": [],
+      "testing_vm_accepted_arities": [
+        1
+      ],
       "testing_vm_rejected_arities": [
         0,
-        1,
         2,
         3,
         4,
@@ -872,10 +873,11 @@
       ],
       "evidence_note": "Mixed evidence: segment formula supported, anchor and boundary assumed.",
       "evidence_batch": "newest-22 (2026-12-27 review)",
-      "testing_vm_accepted_arities": [],
+      "testing_vm_accepted_arities": [
+        1
+      ],
       "testing_vm_rejected_arities": [
         0,
-        1,
         2,
         3,
         4,

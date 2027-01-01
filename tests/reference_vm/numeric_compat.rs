@@ -107,3 +107,33 @@ fn back_and_elastic_constants() {
         ("EaseOutExpo", &[0.000_001], 6.914_138_793_945_312_5e-6),
     ]);
 }
+
+#[test]
+fn stream_queries_with_nan_duplicate_keys_and_single_precision() {
+    let mut g = Graph::new();
+    let id = g.val(1.0);
+    let zero = g.val(0.0);
+    let nan = g.call("Divide", &[zero, zero]);
+    let one = g.val(1.0);
+    let two = g.val(2.0);
+    let value_nan = g.call("StreamGetValue", &[id, nan]);
+    let next_nan = g.call("StreamGetNextKey", &[id, nan]);
+    let duplicate = g.call("StreamGetValue", &[id, two]);
+    let between = g.call("StreamGetValue", &[id, one]);
+    let mut vm = RefVm::new(&g.nodes);
+    vm.host_streams
+        .insert(1, vec![(0.0, 0.0), (2.0, 10.0), (2.0, 20.0), (3.0, 0.0)]);
+    assert_eq!(vm.execute(value_nan), Ok(0.0));
+    assert_eq!(vm.execute(next_nan), Ok(0.0));
+    assert_eq!(vm.execute(duplicate), Ok(20.0));
+    assert_eq!(vm.execute(between), Ok(5.0));
+    vm.host_streams.insert(1, vec![(0.0, 0.0), (3.0, 1.0)]);
+    assert_eq!(vm.execute(between), Ok(f64::from(1.0_f32 / 3.0)));
+    vm.bpm_changes = vec![(0.0, 90.0)];
+    let mut g = Graph::new();
+    let one = g.val(1.0);
+    let time = g.call("BeatToTime", &[one]);
+    let mut timed = RefVm::new(&g.nodes);
+    timed.bpm_changes = vm.bpm_changes.clone();
+    assert_eq!(timed.execute(time), Ok(f64::from(2.0_f32 / 3.0)));
+}

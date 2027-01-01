@@ -331,6 +331,8 @@ const KNOWN_ARITY_DISCREPANCIES: &[(&str, &str)] = &[
     ("SetSubtractShifted", "non-exact-address"),
     ("UnlerpClamped", "numeric-edge"),
     ("DebugPause", "ignored-arguments"),
+    ("BeatToTime", "no-configured-map"),
+    ("BeatToStartingTime", "no-configured-map"),
 ];
 
 /// Value and arity differential over every executed official name. RefVm is the

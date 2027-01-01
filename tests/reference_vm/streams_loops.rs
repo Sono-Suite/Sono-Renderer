@@ -16,45 +16,45 @@
 //!   branch 0, use each result to select the next branch, stop after the last
 //!   branch and return its result, and return 0 when no branch is found.
 //!
+//! Sonolus 1.1.5 (compatibility research) settles the rest: NaN queries, duplicate keys
+//! and binary32 interpolation.
+//!
 //! Stream tables are host-provided data. `StreamSet` is a no-op in 1.1.5 (see
 //! `docs/VM_CONFORMANCE_AUDIT.md` section 8), so the test harness injects tables
 //! through `RefVm::host_streams`. Linear interpolation between keys is the
 //! standard reading of "interpolated"; the pinned pages do not give a formula.
 //!
-//! Unspecified cases (NaN keys, non-integer stream ids) are errors and are not
-//! compared against production. Production comparisons in this file are
-//! consistency checks only; WatchVm output is never the expected value.
+//! Non-integer stream ids are not established and stay errors. Production comparisons in
+//! this file are consistency checks only; WatchVm output is never the expected value.
 
 use super::*;
 
-/// Stream lookups over sorted `(key, value)` pairs.
-fn stream_has(entries: &[(f64, f64)], key: f64) -> bool {
-    entries.iter().any(|&(k, _)| k == key)
+/// Index of the last key at or before `key`; none for a NaN query.
+fn last_at_or_before(entries: &[(f64, f64)], key: f64) -> Option<usize> {
+    entries.iter().rposition(|&(k, _)| k <= key)
 }
 
-fn stream_get_value(entries: &[(f64, f64)], key: f64) -> Result<f64, String> {
-    if key.is_nan() {
-        return Err("StreamGetValue key is NaN (unspecified)".to_owned());
-    }
-    let (Some(&(first_k, first_v)), Some(&(last_k, last_v))) = (entries.first(), entries.last())
-    else {
-        return Ok(0.0);
+fn stream_has(entries: &[(f64, f64)], key: f64) -> bool {
+    last_at_or_before(entries, key).is_some_and(|i| entries[i].0 == key)
+}
+
+/// Linear interpolation in binary32; before the first key (or NaN) the first value.
+fn stream_get_value(entries: &[(f64, f64)], key: f64) -> f64 {
+    let Some(&(_, first)) = entries.first() else {
+        return 0.0;
     };
-    if key < first_k {
-        return Ok(first_v);
+    let Some(i) = last_at_or_before(entries, key) else {
+        return first;
+    };
+    let (k0, v0) = entries[i];
+    let Some(&(k1, v1)) = entries.get(i + 1) else {
+        return v0;
+    };
+    if k0 == key {
+        return v0;
     }
-    if key > last_k {
-        return Ok(last_v);
-    }
-    if let Some(&(_, v)) = entries.iter().find(|&&(k, _)| k == key) {
-        return Ok(v);
-    }
-    let i = entries
-        .windows(2)
-        .position(|w| w[0].0 < key && key < w[1].0)
-        .ok_or_else(|| format!("no bracketing keys for {key}"))?;
-    let ((k0, v0), (k1, v1)) = (entries[i], entries[i + 1]);
-    Ok(v0 + (v1 - v0) * (key - k0) / (k1 - k0))
+    let t = f32_boundary(f32_boundary(key - k0) / f32_boundary(k1 - k0));
+    f32_boundary(v0 + f32_boundary(t * f32_boundary(v1 - v0)))
 }
 
 fn stream_previous_key(entries: &[(f64, f64)], key: f64) -> f64 {
@@ -65,11 +65,10 @@ fn stream_previous_key(entries: &[(f64, f64)], key: f64) -> f64 {
         .map_or(key, |&(k, _)| k)
 }
 
+/// The key after the last one at or before `key`, so a NaN query gives the first key.
 fn stream_next_key(entries: &[(f64, f64)], key: f64) -> f64 {
-    entries
-        .iter()
-        .find(|&&(k, _)| k > key)
-        .map_or(key, |&(k, _)| k)
+    let next = last_at_or_before(entries, key).map_or(0, |i| i + 1);
+    entries.get(next).map_or(key, |&(k, _)| k)
 }
 
 /// Dispatch for the four stream queries (two operands, evaluated left to right).
@@ -82,7 +81,7 @@ pub(super) fn eval_stream(vm: &mut RefVm<'_>, index: usize, func: &str) -> Resul
     let entries = vm.host_streams.get(&id).cloned().unwrap_or_default();
     match func {
         "StreamHas" => Ok(if stream_has(&entries, key) { 1.0 } else { 0.0 }),
-        "StreamGetValue" => stream_get_value(&entries, key),
+        "StreamGetValue" => Ok(stream_get_value(&entries, key)),
         "StreamGetPreviousKey" => Ok(stream_previous_key(&entries, key)),
         "StreamGetNextKey" => Ok(stream_next_key(&entries, key)),
         other => Err(format!("stream dispatch received {other}")),
