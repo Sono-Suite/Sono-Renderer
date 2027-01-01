@@ -853,6 +853,37 @@ fn compiled_temporary_writes_do_not_leak_into_the_next_callback() {
 
 #[cfg(windows)]
 #[test]
+fn compiled_loops_are_break_levels() {
+    // Block(Execute(loop, 7)): Break(1) leaves the loop, not the Block, so 7.
+    let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+        {"value":1}, {"value":5}, {"value":7},
+        {"func":"Break", "args":[0,1]},
+        {"func":"While", "args":[0,3]},
+        {"func":"DoWhile", "args":[3,0]},
+        {"value":10000}, {"value":0},
+        {"func":"Add", "args":[1,2]}, {"func":"Multiply", "args":[8,8]},
+        {"func":"Set", "args":[6,7,9]},
+        {"func":"Execute", "args":[10,4,5,2]},
+        {"func":"Block", "args":[11]}
+    ]))
+    .unwrap();
+    let graph = crate::runtime::CompiledWatchGraph::compile(&nodes);
+    let (program, _, _, _) = SonoGccProgram::compile(&nodes).unwrap();
+    let program = Arc::new(program);
+    assert!(program.callback(12).is_some());
+    for native in [false, true] {
+        let mut vm = crate::runtime::WatchVm::new(&nodes);
+        vm.set_compiled_graph(Some(&graph));
+        vm.set_accounting(false);
+        if native {
+            vm.set_sono_gcc_program(Some(program.clone()));
+        }
+        assert_eq!(vm.execute(12).unwrap(), 7.0, "native={native}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn native_region_overflow_inputs_match_watch_vm() {
     let mut nodes = Vec::new();
     let mut cuts = Vec::new();

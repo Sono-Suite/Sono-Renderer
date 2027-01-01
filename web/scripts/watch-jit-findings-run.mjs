@@ -63,6 +63,7 @@ const SCOPE_FINDINGS = new Set([
   "B5-DV2",
   "B5-DV3",
   "B5-DV4",
+  "B6-BR",
 ]);
 
 function formatValue(value) {

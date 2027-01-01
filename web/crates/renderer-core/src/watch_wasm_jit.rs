@@ -465,7 +465,7 @@ fn has_escaping_break(
             _ => true,
         }
     } else {
-        let next_depth = if func == "Block" {
+        let next_depth = if matches!(func, "Block" | "While" | "DoWhile") {
             local_block_depth + 1
         } else {
             local_block_depth
@@ -488,7 +488,7 @@ struct FuncCompiler<'a> {
     self_root: Option<usize>,
     code: Vec<u8>,
     next_f32_local: u32,
-    /// Active breakable targets (`Block` only, 1-indexed for `Break`).
+    /// Active breakable targets (`Block`, `While`, `DoWhile`; 1-indexed for `Break`).
     block_stack: Vec<(usize, u32)>,
     control_depth: usize,
     recursion_depth: usize,
@@ -1889,6 +1889,13 @@ impl<'a> FuncCompiler<'a> {
         let cond = self.req_arg(args, 0)?;
         let body = self.req_arg(args, 1)?;
 
+        // A loop is a Break level, like Block (Testing VM): Break leaves it
+        // with its value; otherwise it returns 0.
+        let res_local = self.alloc_f32_local();
+        self.f32_const(0.0);
+        self.local_set(res_local);
+        self.block_stack.push((self.control_depth, res_local));
+
         self.op(0x02); // block void (exit)
         self.code.push(BLOCK_VOID);
         self.op(0x03); // loop void
@@ -1914,10 +1921,11 @@ impl<'a> FuncCompiler<'a> {
             write_u32_leb(&mut self.code, 0);
         }
 
+        self.block_stack.pop();
         self.control_depth -= 2;
         self.op(0x0b);
         self.op(0x0b);
-        self.f32_const(0.0);
+        self.local_get(res_local);
         Ok(())
     }
 
@@ -2807,6 +2815,22 @@ mod tests {
                 },
                 mem: &[],
                 expected: 0.0,
+            },
+            JitFindingCase {
+                finding: "B6-BR",
+                name: "break_leaves_a_loop_before_the_enclosing_block",
+                build: |n| {
+                    let one = jf_val(n, 1.0);
+                    let five = jf_val(n, 5.0);
+                    let seven = jf_val(n, 7.0);
+                    let brk = jf_call(n, "Break", &[one, five]);
+                    let looped = jf_call(n, "While", &[one, brk]);
+                    let done = jf_call(n, "DoWhile", &[brk, one]);
+                    let body = jf_call(n, "Execute", &[looped, done, seven]);
+                    jf_call(n, "Block", &[body])
+                },
+                mem: &[],
+                expected: 7.0,
             },
         ]
     }

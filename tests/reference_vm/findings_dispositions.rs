@@ -147,6 +147,11 @@ const NOT_EXECUTABLE_HERE: &[(&str, &str, &str)] = &[
         "wasm_jit",
         "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
+    (
+        "B6-BR",
+        "wasm_jit",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
+    ),
 ];
 
 fn bin2(g: &mut Graph, func: &str, a: f64, b: f64) -> usize {
@@ -406,6 +411,24 @@ pub(super) fn cases() -> Vec<Case> {
             &[],
             0.0,
         ),
+        // B6-BR: While and DoWhile are Break levels, so Break(1) leaves the loop and the
+        // enclosing Block continues.
+        case(
+            "B6-BR",
+            "break_leaves_a_loop_before_the_enclosing_block",
+            |g| {
+                let one = g.val(1.0);
+                let five = g.val(5.0);
+                let seven = g.val(7.0);
+                let br = g.call("Break", &[one, five]);
+                let w = g.call("While", &[one, br]);
+                let d = g.call("DoWhile", &[br, one]);
+                let body = g.call("Execute", &[w, d, seven]);
+                g.call("Block", &[body])
+            },
+            &[],
+            7.0,
+        ),
         // B5-DV5: SwitchInteger selects a branch only when the discriminant equals its
         // integer index. 1.5 equals no integer, so the result is 0 (not branch 1).
         case(
@@ -552,7 +575,7 @@ fn findings_known_lists_reference_only_registered_cases() {
 /// the cases of these findings, with the same expected values.
 const JIT_PARITY_SCOPE: &[&str] = &[
     "B2-D1", "B2-D2", "B2-D3a", "B2-D4", "B2-D5", "B4-DV1", "B4-DV2", "B4-DV3", "B4-DV4", "B4-DV5",
-    "B5-DV1", "B5-DV2", "B5-DV3", "B5-DV4",
+    "B5-DV1", "B5-DV2", "B5-DV3", "B5-DV4", "B6-BR",
 ];
 
 fn jit_expected_from_manifest(value: &serde_json::Value) -> f64 {

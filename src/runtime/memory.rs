@@ -144,6 +144,7 @@ impl Memory {
         if target_cap == 0 {
             return (core::ptr::null_mut(), 0);
         }
+        let created = self.entity_mem.is_none();
         let em = self
             .entity_mem
             .get_or_insert_with(|| Arc::new(vec![0.0; target_cap]));
@@ -151,8 +152,19 @@ impl Memory {
             self.copied_entries += em.len() as u64;
         }
         let vec = Arc::make_mut(em);
+        // Slots this layer has not held yet still show the layers below it.
+        let old_len = if created { 0 } else { vec.len() };
         if vec.len() < target_cap {
             vec.resize(target_cap, 0.0);
+        }
+        if old_len < vec.len() && !self.hidden_blocks.contains(&ENTITY_MEMORY_BLOCK) {
+            if let Some(base) = &self.base {
+                for (slot, value) in base.entries_for_block(ENTITY_MEMORY_BLOCK) {
+                    if slot >= old_len && slot < vec.len() {
+                        vec[slot] = value;
+                    }
+                }
+            }
         }
         let len = max_len.map_or(vec.len(), |m| vec.len().min(m));
         (vec.as_mut_ptr(), len)
@@ -751,5 +763,28 @@ pub(super) fn same_entry(left: Option<&f64>, right: Option<&f64>) -> bool {
         (Some(left), Some(right)) => left.to_bits() == right.to_bits(),
         (None, None) => true,
         _ => false,
+    }
+}
+
+#[cfg(all(test, windows))]
+mod view_tests {
+    use super::*;
+
+    #[test]
+    fn direct_view_shows_the_layers_below() {
+        let mut base = Memory::new();
+        assert!(base.entity_mem_set(3, 7.0));
+        assert!(base.entity_mem_set(40, 9.0));
+        let mut layer = Memory::new();
+        layer.base = Some(Arc::new(base));
+
+        // A new view, then the same view grown.
+        for (length, slot, expected) in [(8, 3, 7.0), (64, 40, 9.0)] {
+            let (pointer, len) = layer.ensure_entity_mem_mut_view(Some(length));
+            assert!(slot < len);
+            // SAFETY: `pointer` is valid for `len` cells until the next change.
+            assert_eq!(unsafe { *pointer.add(slot) }, expected);
+            assert_eq!(layer.get(ENTITY_MEMORY_BLOCK, slot), expected);
+        }
     }
 }

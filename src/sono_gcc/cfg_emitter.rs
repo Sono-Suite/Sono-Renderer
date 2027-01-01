@@ -246,29 +246,39 @@ impl<'a> CfgEmitter<'a> {
                 ));
                 Ok("ctx.break_value".to_owned())
             }
-            "While" if args.len() == 2 => {
+            "While" | "DoWhile" if args.len() == 2 => {
                 *pending_evals += 1;
                 Self::flush_evals(out, pending_evals);
-                out.push_str("loop {\n");
-                let cv = self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?;
-                Self::flush_evals(out, pending_evals);
-                out.push_str(&format!("if {cv} == 0.0 {{ break; }}\n"));
-                let _ = self.emit_stmt_expr(args[1], depth + 1, out, pending_evals)?;
-                Self::flush_evals(out, pending_evals);
-                out.push_str("if ctx.break_target != 0 { break; }\n}\n");
-                Ok("0.0_f64".to_owned())
-            }
-            "DoWhile" if args.len() == 2 => {
-                *pending_evals += 1;
-                Self::flush_evals(out, pending_evals);
-                out.push_str("loop {\n");
-                let _ = self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?;
-                Self::flush_evals(out, pending_evals);
-                out.push_str("if ctx.break_target != 0 { break; }\n");
-                let cv = self.emit_stmt_expr(args[1], depth + 1, out, pending_evals)?;
-                Self::flush_evals(out, pending_evals);
-                out.push_str(&format!("if {cv} == 0.0 {{ break; }}\n}}\n"));
-                Ok("0.0_f64".to_owned())
+                // A loop is a Break level, like Block (Testing VM).
+                self.block_depth += 1;
+                let my_depth = self.block_depth;
+                out.push_str("ctx.block_depth += 1;\nloop {\n");
+                let (first, second) = (args[0], args[1]);
+                if name == "While" {
+                    let cv = self.emit_stmt_expr(first, depth + 1, out, pending_evals)?;
+                    Self::flush_evals(out, pending_evals);
+                    out.push_str(&format!(
+                        "if ctx.break_target != 0 || {cv} == 0.0 {{ break; }}\n"
+                    ));
+                    let _ = self.emit_stmt_expr(second, depth + 1, out, pending_evals)?;
+                    Self::flush_evals(out, pending_evals);
+                    out.push_str("if ctx.break_target != 0 { break; }\n}\n");
+                } else {
+                    let _ = self.emit_stmt_expr(first, depth + 1, out, pending_evals)?;
+                    Self::flush_evals(out, pending_evals);
+                    out.push_str("if ctx.break_target != 0 { break; }\n");
+                    let cv = self.emit_stmt_expr(second, depth + 1, out, pending_evals)?;
+                    Self::flush_evals(out, pending_evals);
+                    out.push_str(&format!(
+                        "if ctx.break_target != 0 || {cv} == 0.0 {{ break; }}\n}}\n"
+                    ));
+                }
+                self.block_depth -= 1;
+                let res = self.tmp("loop");
+                out.push_str(&format!(
+                    "ctx.block_depth -= 1;\nlet {res} = if ctx.break_target == {my_depth} {{ ctx.break_target = 0; ctx.break_value }} else {{ 0.0_f64 }};\n"
+                ));
+                Ok(res)
             }
             "Get" if args.len() == 2 => {
                 if let (Some(b), Some(s)) = (self.const_int(args[0]), self.const_slot(args[1])) {
@@ -651,19 +661,19 @@ impl<'a> CfgEmitter<'a> {
                     self.block_depth
                 ))
             }
-            "While" if args.len() == 2 => {
-                let cond = self.emit_node(args[0], depth + 1)?;
-                let body = self.emit_node(args[1], depth + 1)?;
+            "While" | "DoWhile" if args.len() == 2 => {
+                self.block_depth += 1;
+                let my_depth = self.block_depth;
+                let first = self.emit_node(args[0], depth + 1)?;
+                let second = self.emit_node(args[1], depth + 1)?;
+                self.block_depth -= 1;
+                let step = if name == "While" {
+                    format!("let _c = ({first})?; if ctx.break_target != 0 || _c == 0.0 {{ break; }} let _ = ({second})?; if ctx.break_target != 0 {{ break; }}")
+                } else {
+                    format!("let _ = ({first})?; if ctx.break_target != 0 {{ break; }} let _c = ({second})?; if ctx.break_target != 0 || _c == 0.0 {{ break; }}")
+                };
                 Ok(format!(
-                    "{{ {} loop {{ let _c = ({cond})?; if _c == 0.0 {{ break; }} let _ = ({body})?; if ctx.break_target != 0 {{ break; }} }} Ok::<f64, i32>(0.0_f64) }}",
-                    Self::eval_tick()
-                ))
-            }
-            "DoWhile" if args.len() == 2 => {
-                let body = self.emit_node(args[0], depth + 1)?;
-                let cond = self.emit_node(args[1], depth + 1)?;
-                Ok(format!(
-                    "{{ {} loop {{ let _ = ({body})?; if ctx.break_target != 0 {{ break; }} let _c = ({cond})?; if _c == 0.0 {{ break; }} }} Ok::<f64, i32>(0.0_f64) }}",
+                    "{{ {} ctx.block_depth += 1; loop {{ {step} }} ctx.block_depth -= 1; if ctx.break_target == {my_depth} {{ ctx.break_target = 0; Ok::<f64, i32>(ctx.break_value) }} else {{ Ok::<f64, i32>(0.0_f64) }} }}",
                     Self::eval_tick()
                 ))
             }
