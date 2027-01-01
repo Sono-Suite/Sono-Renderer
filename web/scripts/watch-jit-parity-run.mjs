@@ -168,7 +168,7 @@ async function main() {
     } else {
       try {
         status = fn();
-        actual = exp.result.value;
+        actual = new Float32Array(memory.buffer, 0, 1)[0];
       } catch (e) {
         error = String(e && e.message ? e.message : e);
       }

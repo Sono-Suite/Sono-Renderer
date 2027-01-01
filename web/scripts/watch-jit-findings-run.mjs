@@ -191,7 +191,8 @@ async function main() {
     }
 
     const bridgeCalls = [];
-    const instance = await WebAssembly.instantiate(module, hostImports(new WebAssembly.Memory({ initial: 1 }), bridgeCalls));
+    const memory = new WebAssembly.Memory({ initial: 1 });
+    const instance = await WebAssembly.instantiate(module, hostImports(memory, bridgeCalls));
     const exp = instance.exports;
     let actual;
     let status;
@@ -202,7 +203,7 @@ async function main() {
     } else {
       try {
         status = fn();
-        actual = exp.result.value;
+        actual = new Float32Array(memory.buffer, 0, 1)[0];
       } catch (e) {
         error = String(e && e.message ? e.message : e);
       }

@@ -7,6 +7,7 @@
 use crate::watch::{EngineNode, WatchData};
 use serde::Serialize;
 use serde_json::Value;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 const WASM_HEADER: [u8; 8] = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
@@ -59,7 +60,7 @@ const IMP_HOST_DRAW: u32 = 11; // (node_idx, arg_count) -> f32  (argument values
 const NUM_IMPORTS: u32 = 12;
 
 // Global indices
-const GLOBAL_RESULT: u32 = 0; // mut f32
+// Global 0 is unused: results are returned through the context in memory.
 const GLOBAL_EVALS: u32 = 1; // mut i32
 const GLOBAL_EVAL_LIMIT: u32 = 2; // mut i32
 const GLOBAL_STATUS: u32 = 3; // mut i32 (0 = ok, 2 = eval limit)
@@ -103,7 +104,7 @@ const SLAB_GLOBALS: &[(i64, &str, &str, u32, u32, bool)] = &[
         "slab_entity_data_len",
         GLOBAL_SLAB_ENTITY_DATA_BASE,
         GLOBAL_SLAB_ENTITY_DATA_LEN,
-        true,
+        false,
     ),
     (
         BLOCK_ENTITY_SHARED_MEMORY_ARRAY,
@@ -111,7 +112,7 @@ const SLAB_GLOBALS: &[(i64, &str, &str, u32, u32, bool)] = &[
         "slab_entity_shared_len",
         GLOBAL_SLAB_ENTITY_SHARED_BASE,
         GLOBAL_SLAB_ENTITY_SHARED_LEN,
-        true,
+        false,
     ),
     (
         BLOCK_ENGINE_ROM,
@@ -218,6 +219,17 @@ pub fn compile_watch_callbacks_with_mode(
 }
 
 /// Compile a single root node into a standalone WebAssembly MVP module.
+/// Entry nodes of the fully compiled callbacks, exported as `cb_<node>`.
+pub fn callback_roots(module: &CompiledWasmModule) -> Vec<u32> {
+    module
+        .report
+        .entries
+        .iter()
+        .filter(|e| e.fully_compiled)
+        .map(|e| e.node_index as u32)
+        .collect()
+}
+
 pub fn compile_single_node(nodes: &[EngineNode], root: usize) -> CompiledWasmModule {
     let targets = if root < nodes.len() {
         vec![(format!("node_{root}"), root)]
@@ -228,12 +240,9 @@ pub fn compile_single_node(nodes: &[EngineNode], root: usize) -> CompiledWasmMod
 }
 
 const OUTLINE_MIN_SUBTREE_SIZE: usize = 4;
-const OUTLINE_LARGE_SUBTREE_SIZE: usize = 32;
+const OUTLINE_LARGE_SUBTREE_SIZE: usize = 48;
 
-fn analyze_outline_candidates(
-    nodes: &[EngineNode],
-    targets: &[(String, usize)],
-) -> Vec<usize> {
+fn analyze_outline_candidates(nodes: &[EngineNode], targets: &[(String, usize)]) -> Vec<usize> {
     let target_roots: BTreeSet<usize> = targets.iter().map(|(_, r)| *r).collect();
     let mut visited: BTreeSet<usize> = BTreeSet::new();
     let mut in_degree: BTreeMap<usize, usize> = BTreeMap::new();
@@ -295,7 +304,8 @@ fn analyze_outline_candidates(
             continue;
         }
         let sz = subtree_size(nodes, idx, &mut size_memo, &mut active_sz);
-        let should_outline = (deg > 1 && sz >= OUTLINE_MIN_SUBTREE_SIZE) || sz >= OUTLINE_LARGE_SUBTREE_SIZE;
+        let should_outline =
+            (deg > 1 && sz >= OUTLINE_MIN_SUBTREE_SIZE) || sz >= OUTLINE_LARGE_SUBTREE_SIZE;
         if !should_outline {
             continue;
         }
@@ -304,7 +314,21 @@ fn analyze_outline_candidates(
         }
         candidates.push(idx);
     }
+    // Every branch of a large dispatch becomes a function of its own.
+    for &idx in &visited {
+        let Some(args) = table_branches(&nodes[idx]) else {
+            continue;
+        };
+        for child in args.iter().filter_map(node_arg_index) {
+            if child < nodes.len()
+                && !has_escaping_break(nodes, child, 0, &mut break_memo, &mut active_br)
+            {
+                candidates.push(child);
+            }
+        }
+    }
     candidates.sort_unstable();
+    candidates.dedup();
     candidates
 }
 
@@ -390,10 +414,14 @@ fn compile_targets(
         next_func_index += 1;
     }
 
+    // The probes above added table entries too; keep only the final bodies'.
+    ELEMENTS.with(|elements| elements.borrow_mut().clear());
     // Emit final callback bodies (with real helper function indices).
     for (i, (_, root)) in pending_targets.iter().enumerate() {
         let mut compiler = FuncCompiler::new(nodes, mode, &helper_map, false, None);
-        let body = compiler.compile_callback(*root).expect("probed callback must compile");
+        let body = compiler
+            .compile_callback(*root)
+            .expect("probed callback must compile");
         callback_bodies.push((cb_base + i as u32, format!("cb_{root}"), 3, body));
     }
 
@@ -401,7 +429,9 @@ fn compile_targets(
     let mut all_bodies = callback_bodies;
     for &idx in &valid_helpers {
         let mut compiler = FuncCompiler::new(nodes, mode, &helper_map, true, Some(idx));
-        let body = compiler.compile_helper(idx).expect("probed helper must compile");
+        let body = compiler
+            .compile_helper(idx)
+            .expect("probed helper must compile");
         all_bodies.push((helper_map[&idx], format!("fn_sub_{idx}"), 6, body));
     }
 
@@ -480,6 +510,25 @@ fn has_escaping_break(
     escapes
 }
 
+/// Above this many branches, `JumpLoop` and `SwitchInteger` call each branch
+/// through the function table: one function holding them all is too large for
+/// the browser's optimising compiler.
+const MAX_INLINE_BRANCHES: usize = 64;
+
+// Function indices of the module's table, filled while bodies are emitted.
+thread_local!(static ELEMENTS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) });
+
+/// The branch arguments of a table dispatch, if `node` is one.
+fn table_branches(node: &EngineNode) -> Option<&[Value]> {
+    let args = match node.func.as_deref()? {
+        "JumpLoop" => &node.args[..],
+        "SwitchInteger" => node.args.get(1..)?,
+        "SwitchIntegerWithDefault" => node.args.get(1..node.args.len().checked_sub(1)?)?,
+        _ => return None,
+    };
+    (args.len() > MAX_INLINE_BRANCHES).then_some(args)
+}
+
 struct FuncCompiler<'a> {
     nodes: &'a [EngineNode],
     mode: CompileMode,
@@ -542,9 +591,11 @@ impl<'a> FuncCompiler<'a> {
         write_u32_leb(&mut self.code, GLOBAL_STATUS);
         self.emit_eval_tick();
 
+        self.emit_ctx();
         self.emit_expr(root)?;
-        self.op(0x24); // global.set GLOBAL_RESULT
-        write_u32_leb(&mut self.code, GLOBAL_RESULT);
+        self.op(0x38); // f32.store result
+        self.code.push(0x02);
+        write_u32_leb(&mut self.code, 0);
         self.i32_const(STATUS_OK);
         self.op(0x0b); // end function
         Ok(self.finalize_body())
@@ -555,6 +606,18 @@ impl<'a> FuncCompiler<'a> {
         self.emit_expr(root)?;
         self.op(0x0b); // end function (returns f32)
         Ok(self.finalize_body())
+    }
+
+    fn emit_ctx(&mut self) {
+        self.op(0x23);
+        write_u32_leb(&mut self.code, GLOBAL_SLAB_TEMP_BASE);
+    }
+
+    fn emit_slab_field(&mut self, global: u32) {
+        self.emit_ctx();
+        self.op(0x28); // i32.load
+        self.code.push(0x02);
+        write_u32_leb(&mut self.code, 8 + (global - GLOBAL_SLAB_TEMP_BASE) * 4);
     }
 
     fn emit_eval_tick(&mut self) {
@@ -983,7 +1046,8 @@ impl<'a> FuncCompiler<'a> {
             depth += 1;
         }
         if has_default && !rest.is_empty() {
-            let def_idx = node_arg_index(rest.last().unwrap()).ok_or_else(|| "BadArg".to_owned())?;
+            let def_idx =
+                node_arg_index(rest.last().unwrap()).ok_or_else(|| "BadArg".to_owned())?;
             self.emit_expr(def_idx)?;
         } else {
             self.f32_const(0.0);
@@ -1025,31 +1089,157 @@ impl<'a> FuncCompiler<'a> {
             };
         }
 
-        // Exact non-negative integer branch check using nested if/else ladder
-        // (avoids mixed i32/f32 local indexing bugs and stays compact/verifiable).
-        let mut depth = 0usize;
-        for (i, branch_val) in branches.iter().enumerate() {
-            let b_idx = node_arg_index(branch_val).ok_or_else(|| "BadArg".to_owned())?;
-            self.local_get(disc_l);
-            self.f32_const(i as f32);
+        let branches: Vec<usize> = branches
+            .iter()
+            .map(|arg| node_arg_index(arg).ok_or_else(|| "BadArg".to_owned()))
+            .collect::<Result<_, _>>()?;
+        let res_l = self.alloc_f32_local();
+        let default = default_node.as_ref().and_then(node_arg_index);
+        self.emit_jump_table(disc_l, res_l, &branches, Some(default))?;
+        self.local_get(res_l);
+        Ok(())
+    }
+
+    /// Run `branches[sel]` and leave its value in `res_l`, in constant time.
+    /// With `default`, `sel` may be any number: a value that is not exactly a
+    /// branch index runs the default node, or gives 0 without one. Without it,
+    /// the caller guarantees `sel` is a valid index.
+    fn emit_jump_table(
+        &mut self,
+        sel_l: u32,
+        res_l: u32,
+        branches: &[usize],
+        default: Option<Option<usize>>,
+    ) -> Result<(), String> {
+        let count = branches.len();
+        if count > MAX_INLINE_BRANCHES
+            && branches.iter().all(|node| self.helpers.contains_key(node))
+        {
+            return self.emit_indirect_table(sel_l, res_l, branches, default);
+        }
+        // One block to leave, one for the default, then one per branch.
+        self.op(0x02);
+        self.code.push(BLOCK_VOID);
+        self.op(0x02);
+        self.code.push(BLOCK_VOID);
+        for _ in 0..count {
+            self.op(0x02);
+            self.code.push(BLOCK_VOID);
+        }
+        self.control_depth += count + 2;
+        if default.is_some() {
+            // Not an exact index (NaN, fraction, negative, too large): default.
+            self.local_get(sel_l);
+            self.local_get(sel_l);
+            self.op(0x8f); // f32.trunc
             self.op(0x5b); // f32.eq
-            self.op(0x04);
-            self.code.push(BLOCK_F32);
-            self.control_depth += 1;
-            self.emit_expr(b_idx)?;
-            self.op(0x05);
-            depth += 1;
-        }
-        if let Some(def_idx) = default_node.as_ref().and_then(node_arg_index) {
-            self.emit_expr(def_idx)?;
-        } else {
+            self.local_get(sel_l);
             self.f32_const(0.0);
+            self.op(0x60); // f32.ge
+            self.op(0x71); // i32.and
+            self.local_get(sel_l);
+            self.f32_const(count as f32);
+            self.op(0x5d); // f32.lt
+            self.op(0x71); // i32.and
+            self.op(0x45); // i32.eqz
+            self.op(0x0d); // br_if default
+            write_u32_leb(&mut self.code, count as u32);
         }
-        for _ in 0..depth {
+        self.local_get(sel_l);
+        self.op(0xa8); // i32.trunc_f32_s
+        self.op(0x0e); // br_table
+        write_u32_leb(&mut self.code, count as u32);
+        for label in 0..count {
+            write_u32_leb(&mut self.code, label as u32);
+        }
+        write_u32_leb(&mut self.code, count as u32);
+        for (i, &branch) in branches.iter().enumerate() {
+            self.op(0x0b); // end of this branch's label
+            self.control_depth -= 1;
+            self.emit_expr(branch)?;
+            self.local_set(res_l);
+            self.op(0x0c); // br leave
+            write_u32_leb(&mut self.code, (count - i) as u32);
+        }
+        self.op(0x0b); // end of the default label
+        self.control_depth -= 1;
+        match default {
+            Some(Some(node)) => self.emit_expr(node)?,
+            _ => self.f32_const(0.0),
+        }
+        self.local_set(res_l);
+        self.control_depth -= 1;
+        self.op(0x0b); // end leave
+        Ok(())
+    }
+
+    /// The same dispatch through the function table.
+    fn emit_indirect_table(
+        &mut self,
+        sel_l: u32,
+        res_l: u32,
+        branches: &[usize],
+        default: Option<Option<usize>>,
+    ) -> Result<(), String> {
+        let base = ELEMENTS.with(|elements| {
+            let mut elements = elements.borrow_mut();
+            let base = elements.len();
+            elements.extend(branches.iter().map(|node| self.helpers[node]));
+            base
+        });
+        if default.is_some() {
+            self.local_get(sel_l);
+            self.local_get(sel_l);
+            self.op(0x8f); // f32.trunc
+            self.op(0x5b); // f32.eq
+            self.local_get(sel_l);
+            self.f32_const(0.0);
+            self.op(0x60); // f32.ge
+            self.op(0x71); // i32.and
+            self.local_get(sel_l);
+            self.f32_const(branches.len() as f32);
+            self.op(0x5d); // f32.lt
+            self.op(0x71); // i32.and
+            self.op(0x04);
+            self.code.push(BLOCK_VOID);
+            self.control_depth += 1;
+        }
+        self.i32_const(base as i32);
+        self.local_get(sel_l);
+        self.op(0xa8); // i32.trunc_f32_s
+        self.op(0x6a); // i32.add
+        self.op(0x11); // call_indirect, type () -> f32, table 0
+        write_u32_leb(&mut self.code, 6);
+        write_u32_leb(&mut self.code, 0);
+        self.local_set(res_l);
+        self.emit_status_check();
+        if let Some(fallback) = default {
+            self.op(0x05);
+            match fallback {
+                Some(node) => self.emit_expr(node)?,
+                None => self.f32_const(0.0),
+            }
+            self.local_set(res_l);
             self.control_depth -= 1;
             self.op(0x0b);
         }
         Ok(())
+    }
+
+    /// Return at once if the helper just called hit the evaluation limit.
+    fn emit_status_check(&mut self) {
+        self.op(0x23);
+        write_u32_leb(&mut self.code, GLOBAL_STATUS);
+        self.op(0x04);
+        self.code.push(BLOCK_VOID);
+        if self.is_helper {
+            self.f32_const(0.0);
+        } else {
+            self.op(0x23);
+            write_u32_leb(&mut self.code, GLOBAL_STATUS);
+        }
+        self.op(0x0f); // return
+        self.op(0x0b);
     }
 
     fn emit_jump_loop(&mut self, args: &[Value]) -> Result<(), String> {
@@ -1070,7 +1260,7 @@ impl<'a> FuncCompiler<'a> {
         // out-of-range value returns 0.
         //   block (exit)
         //     loop (dispatch)
-        //       sel == i -> branch i ... result in res
+        //       jump table on sel -> branch i ... result in res
         //       sel == last -> out = res, exit
         //       res integral and in range -> sel = res, continue
         //       else out = 0, exit
@@ -1083,26 +1273,12 @@ impl<'a> FuncCompiler<'a> {
         self.control_depth += 2;
         self.emit_eval_tick();
 
-        let mut depth = 0usize;
-        for (i, arg) in args.iter().enumerate() {
-            let b_idx = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
-            self.local_get(sel_l);
-            self.f32_const(i as f32);
-            self.op(0x5b); // f32.eq
-            self.op(0x04);
-            self.code.push(BLOCK_F32);
-            self.control_depth += 1;
-            self.emit_expr(b_idx)?;
-            self.op(0x05);
-            depth += 1;
-        }
-        // Unreachable: the selector is always a valid index when the dispatch runs.
-        self.f32_const(f32::NAN);
-        for _ in 0..depth {
-            self.control_depth -= 1;
-            self.op(0x0b);
-        }
-        self.local_set(res_l);
+        // The selector is always a valid index when the dispatch runs.
+        let branches: Vec<usize> = args
+            .iter()
+            .map(|arg| node_arg_index(arg).ok_or_else(|| "BadArg".to_owned()))
+            .collect::<Result<_, _>>()?;
+        self.emit_jump_table(sel_l, res_l, &branches, None)?;
 
         // sel == last: exit with the branch value.
         self.local_get(sel_l);
@@ -1233,13 +1409,11 @@ impl<'a> FuncCompiler<'a> {
         // Inner bounds check against slab length global
         self.local_get(idx_l);
         self.op(0xa8); // i32.trunc_f32_s
-        self.op(0x23);
-        write_u32_leb(&mut self.code, len_g);
+        self.emit_slab_field(len_g);
         self.op(0x49); // i32.lt_u
         self.op(0x04);
         self.code.push(BLOCK_F32);
-        self.op(0x23);
-        write_u32_leb(&mut self.code, base_g);
+        self.emit_slab_field(base_g);
         self.local_get(idx_l);
         self.op(0xa8); // i32.trunc_f32_s
         self.i32_const(3);
@@ -1274,13 +1448,11 @@ impl<'a> FuncCompiler<'a> {
         self.code.push(BLOCK_F32);
         self.local_get(idx_l);
         self.op(0xa8); // i32.trunc_f32_s
-        self.op(0x23);
-        write_u32_leb(&mut self.code, len_g);
+        self.emit_slab_field(len_g);
         self.op(0x49); // i32.lt_u
         self.op(0x04);
         self.code.push(BLOCK_F32);
-        self.op(0x23);
-        write_u32_leb(&mut self.code, base_g);
+        self.emit_slab_field(base_g);
         self.local_get(idx_l);
         self.op(0xa8); // i32.trunc_f32_s
         self.i32_const(3);
@@ -2091,6 +2263,12 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
     }
     write_section(&mut out, SEC_FUNCTION, &func_sec);
 
+    // Section 4: Table (funcref) for large dispatches.
+    let elements = ELEMENTS.with(|elements| elements.borrow().clone());
+    let mut table_sec = vec![1, 0x70, 0x00];
+    write_u32_leb(&mut table_sec, elements.len() as u32);
+    write_section(&mut out, 4, &table_sec);
+
     // Section 6: Global (4 runtime globals + 5 slab base/len pairs = 14 globals)
     let mut global_sec = Vec::new();
     let total_globals = 5 + (SLAB_GLOBALS.len() as u32) * 2;
@@ -2129,10 +2307,11 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
     // Section 7: Export (only export globals + cb_* callbacks, keep helpers internal)
     let exported_cbs: Vec<_> = bodies.iter().filter(|(_, _, ty, _)| *ty == 3).collect();
     let mut export_sec = Vec::new();
-    write_u32_leb(&mut export_sec, total_globals + exported_cbs.len() as u32);
-    write_str(&mut export_sec, "result");
-    export_sec.push(EXPORT_GLOBAL);
-    write_u32_leb(&mut export_sec, GLOBAL_RESULT);
+    // Every global but the first: results are returned through the context in memory.
+    write_u32_leb(
+        &mut export_sec,
+        total_globals - 1 + exported_cbs.len() as u32,
+    );
     write_str(&mut export_sec, "evals");
     export_sec.push(EXPORT_GLOBAL);
     write_u32_leb(&mut export_sec, GLOBAL_EVALS);
@@ -2159,6 +2338,14 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
         write_u32_leb(&mut export_sec, *func_idx);
     }
     write_section(&mut out, SEC_EXPORT, &export_sec);
+
+    // Section 9: Element (fills the table from slot 0).
+    let mut element_sec = vec![1, 0x00, 0x41, 0x00, 0x0b];
+    write_u32_leb(&mut element_sec, elements.len() as u32);
+    for &func in elements.iter() {
+        write_u32_leb(&mut element_sec, func);
+    }
+    write_section(&mut out, 9, &element_sec);
 
     // Section 10: Code
     let mut code_sec = Vec::new();
@@ -2232,11 +2419,10 @@ mod tests {
         eprintln!("SKIPPED {test}: {reason}");
         let path = match std::env::var_os("CARGO_TARGET_DIR") {
             Some(dir) => std::path::PathBuf::from(dir).join("test-skips.log"),
-            None => std::path::PathBuf::from(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../target"
-            ))
-            .join("test-skips.log"),
+            None => {
+                std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../target"))
+                    .join("test-skips.log")
+            }
         };
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -2291,16 +2477,16 @@ mod tests {
     #[test]
     fn compiles_scalar_jumploop_switch_and_shifted_ops() {
         let nodes = vec![
-            lit(0.0),                         // 0
-            lit(1.0),                         // 1
-            lit(2.0),                         // 2
+            lit(0.0),                                         // 0
+            lit(1.0),                                         // 1
+            lit(2.0),                                         // 2
             op("SwitchIntegerWithDefault", vec![0, 1, 2, 0]), // 3
-            op("JumpLoop", vec![3, 2]),       // 4
-            op("Clamp", vec![4, 0, 2]),       // 5
-            op("Lerp", vec![0, 2, 5]),        // 6
-            op("GetShifted", vec![0, 1, 2, 0]),  // 7
-            op("SetAdd", vec![0, 1, 6]),      // 8
-            op("Copy", vec![8, 0, 0, 0, 0]),  // 9
+            op("JumpLoop", vec![3, 2]),                       // 4
+            op("Clamp", vec![4, 0, 2]),                       // 5
+            op("Lerp", vec![0, 2, 5]),                        // 6
+            op("GetShifted", vec![0, 1, 2, 0]),               // 7
+            op("SetAdd", vec![0, 1, 6]),                      // 8
+            op("Copy", vec![8, 0, 0, 0, 0]),                  // 9
         ];
         let compiled = compile_single_node(&nodes, 9);
         assert_eq!(&compiled.wasm_bytes[..8], &WASM_HEADER);
@@ -2414,98 +2600,98 @@ mod tests {
 
         // Build test cases exercising every core semantic corner case.
         let nodes = vec![
-            lit(0.0),                                   // 0: 0.0
-            lit(1.0),                                   // 1: 1.0
-            lit(2.0),                                   // 2: 2.0
-            lit(3.0),                                   // 3: 3.0
-            lit(7.0),                                   // 4: 7.0
-            lit(-1.0),                                  // 5: -1.0
-            op("Add", vec![2, 3]),                      // 6: 2 + 3 = 5
-            op("Divide", vec![6, 0]),                   // 7: 5 / 0 = NaN
-            op("Not", vec![7]),                         // 8: Not(NaN) = 0
-            op("If", vec![7, 4, 2]),                    // 9: If(NaN, 7, 2) = 7
-            op("Mod", vec![5, 3]),                      // 10: Mod(-1, 3) = 2
-            op("Rem", vec![5, 3]),                      // 11: Rem(-1, 3) = -1
+            lit(0.0),                                            // 0: 0.0
+            lit(1.0),                                            // 1: 1.0
+            lit(2.0),                                            // 2: 2.0
+            lit(3.0),                                            // 3: 3.0
+            lit(7.0),                                            // 4: 7.0
+            lit(-1.0),                                           // 5: -1.0
+            op("Add", vec![2, 3]),                               // 6: 2 + 3 = 5
+            op("Divide", vec![6, 0]),                            // 7: 5 / 0 = NaN
+            op("Not", vec![7]),                                  // 8: Not(NaN) = 0
+            op("If", vec![7, 4, 2]),                             // 9: If(NaN, 7, 2) = 7
+            op("Mod", vec![5, 3]),                               // 10: Mod(-1, 3) = 2
+            op("Rem", vec![5, 3]),                               // 11: Rem(-1, 3) = -1
             op("SwitchIntegerWithDefault", vec![2, 0, 1, 4, 3]), // 12: disc=2 -> branch 2 -> 4
-            op("Break", vec![1, 4]),                    // 13: Break(1, 7)
-            op("Execute", vec![13, 2]),                 // 14: Break skips 2 -> returns 7
-            op("Block", vec![14]),                      // 15: 7
-            op("Break", vec![2, 3]),                    // 16: Break(2, 3)
-            op("Block", vec![16]),                      // 17: inner block
-            op("Block", vec![17]),                      // 18: outer block -> 3
-            op("NotEqual", vec![1, 1]),                 // 19: 0
-            op("While", vec![19, 4]),                   // 20: 0
-            op("DoWhile", vec![19, 4]),                 // 21: 0
-            op("Set", vec![0, 0, 0]),                   // 22: mem[0][0] = 0
-            op("IncrementPost", vec![0, 0]),            // 23: returns 1 (value after), mem[0][0]=1
-            op("IncrementPre", vec![0, 0]),             // 24: returns 1 (value before), mem[0][0]=2
-            op("Execute", vec![22, 23, 24]),            // 25: returns 1
+            op("Break", vec![1, 4]),                             // 13: Break(1, 7)
+            op("Execute", vec![13, 2]),                          // 14: Break skips 2 -> returns 7
+            op("Block", vec![14]),                               // 15: 7
+            op("Break", vec![2, 3]),                             // 16: Break(2, 3)
+            op("Block", vec![16]),                               // 17: inner block
+            op("Block", vec![17]),                               // 18: outer block -> 3
+            op("NotEqual", vec![1, 1]),                          // 19: 0
+            op("While", vec![19, 4]),                            // 20: 0
+            op("DoWhile", vec![19, 4]),                          // 21: 0
+            op("Set", vec![0, 0, 0]),                            // 22: mem[0][0] = 0
+            op("IncrementPost", vec![0, 0]), // 23: returns 1 (value after), mem[0][0]=1
+            op("IncrementPre", vec![0, 0]),  // 24: returns 1 (value before), mem[0][0]=2
+            op("Execute", vec![22, 23, 24]), // 25: returns 1
             // Shared DAG subtree (>= 6 nodes) referenced twice + JumpLoop counter
-            op("Add", vec![1, 2]),                      // 26: 1+2=3
-            op("Add", vec![26, 2]),                     // 27: 5
-            op("Add", vec![27, 2]),                     // 28: 7
-            op("Add", vec![28, 2]),                     // 29: 9
-            op("Add", vec![29, 2]),                     // 30: 11 (size >= 6)
-            op("Add", vec![30, 30]),                    // 31: 22 (in_degree[30] == 2 -> outlined!)
+            op("Add", vec![1, 2]),   // 26: 1+2=3
+            op("Add", vec![26, 2]),  // 27: 5
+            op("Add", vec![27, 2]),  // 28: 7
+            op("Add", vec![28, 2]),  // 29: 9
+            op("Add", vec![29, 2]),  // 30: 11 (size >= 6)
+            op("Add", vec![30, 30]), // 31: 22 (in_degree[30] == 2 -> outlined!)
             // JumpLoop: branch 0 increments mem[0][1], returns 1 if < 3 else 99
-            op("Set", vec![0, 1, 0]),                   // 32: mem[0][1] = 0
-            op("IncrementPre", vec![0, 1]),             // 33: ++mem[0][1]
-            op("Less", vec![33, 3]),                    // 34: mem[0][1] < 3
-            op("If", vec![34, 1, 4]),                   // 35: if < 3 -> 1 (jump to branch 1), else 7 (exit)
-            op("IncrementPre", vec![0, 1]),             // 36: branch 1: ++mem[0][1]
-            op("Less", vec![36, 3]),                    // 37: < 3
-            op("If", vec![37, 0, 4]),                   // 38: if < 3 -> 0 (jump to branch 0), else 7 (exit)
-            op("JumpLoop", vec![35, 38]),               // 39: loops 0->1->0, exits returning 7
-            op("Execute", vec![32, 39]),                // 40: returns 7 (mem[0][1] == 3)
+            op("Set", vec![0, 1, 0]),       // 32: mem[0][1] = 0
+            op("IncrementPre", vec![0, 1]), // 33: ++mem[0][1]
+            op("Less", vec![33, 3]),        // 34: mem[0][1] < 3
+            op("If", vec![34, 1, 4]),       // 35: if < 3 -> 1 (jump to branch 1), else 7 (exit)
+            op("IncrementPre", vec![0, 1]), // 36: branch 1: ++mem[0][1]
+            op("Less", vec![36, 3]),        // 37: < 3
+            op("If", vec![37, 0, 4]),       // 38: if < 3 -> 0 (jump to branch 0), else 7 (exit)
+            op("JumpLoop", vec![35, 38]),   // 39: loops 0->1->0, exits returning 7
+            op("Execute", vec![32, 39]),    // 40: returns 7 (mem[0][1] == 3)
             // Phase 6: slab f32.load / f32.store + out-of-bounds fallback + inlined math ops
-            lit(10000.0),                               // 41: BLOCK_TEMPORARY_MEMORY
-            lit(42.5),                                  // 42: 42.5
-            op("Set", vec![41, 2, 42]),                 // 43: slab[2] = 42.5
-            op("Get", vec![41, 2]),                     // 44: slab[2] -> 42.5
-            op("Execute", vec![43, 44]),                // 45: slab_rw -> 42.5
-            lit(999.0),                                 // 46: OOB index
-            op("Get", vec![41, 46]),                    // 47: slab_oob -> falls back to host_mem_get(10000, 999)
-            lit(0.5),                                   // 48
-            lit(-0.5),                                  // 49
-            lit(2.5),                                   // 50
-            lit(-2.5),                                  // 51
-            lit(0.49999997),                            // 52
-            op("Round", vec![48]),                      // 53: 1.0
-            op("Round", vec![49]),                      // 54: -1.0
-            op("Round", vec![50]),                      // 55: 3.0
-            op("Round", vec![51]),                      // 56: -3.0
-            op("Round", vec![52]),                      // 57: 0.0
-            op("Mod", vec![6, 0]),                      // 58: Mod(5, 0) = NaN
-            lit(-2.0),                                  // 59
-            op("Sign", vec![59]),                       // 60: -1.0
-            op("Sign", vec![0]),                        // 61: Sign(0) = 0
-            op("Sign", vec![7]),                        // 62: 0.0 (Sign(NaN) = 0 in 1.1.5)
-            lit(-3.75),                                 // 63
-            op("Frac", vec![63]),                       // 64: 0.25 (x - floor(x))
-            lit(10.0),                                  // 65
-            lit(20.0),                                  // 66
-            lit(1.5),                                   // 67
-            op("Lerp", vec![65, 66, 67]),               // 68: 25.0
-            op("LerpClamped", vec![65, 66, 67]),        // 69: 20.0
-            lit(15.0),                                  // 70
-            op("Unlerp", vec![65, 66, 70]),             // 71: 0.5
-            lit(25.0),                                  // 72
-            op("UnlerpClamped", vec![65, 66, 72]),      // 73: 1.0
-            lit(100.0),                                 // 74
-            lit(200.0),                                 // 75
-            op("Remap", vec![65, 66, 74, 75, 72]),      // 76: 250.0
+            lit(10000.0),                                 // 41: BLOCK_TEMPORARY_MEMORY
+            lit(42.5),                                    // 42: 42.5
+            op("Set", vec![41, 2, 42]),                   // 43: slab[2] = 42.5
+            op("Get", vec![41, 2]),                       // 44: slab[2] -> 42.5
+            op("Execute", vec![43, 44]),                  // 45: slab_rw -> 42.5
+            lit(999.0),                                   // 46: OOB index
+            op("Get", vec![41, 46]), // 47: slab_oob -> falls back to host_mem_get(10000, 999)
+            lit(0.5),                // 48
+            lit(-0.5),               // 49
+            lit(2.5),                // 50
+            lit(-2.5),               // 51
+            lit(0.49999997),         // 52
+            op("Round", vec![48]),   // 53: 1.0
+            op("Round", vec![49]),   // 54: -1.0
+            op("Round", vec![50]),   // 55: 3.0
+            op("Round", vec![51]),   // 56: -3.0
+            op("Round", vec![52]),   // 57: 0.0
+            op("Mod", vec![6, 0]),   // 58: Mod(5, 0) = NaN
+            lit(-2.0),               // 59
+            op("Sign", vec![59]),    // 60: -1.0
+            op("Sign", vec![0]),     // 61: Sign(0) = 0
+            op("Sign", vec![7]),     // 62: 0.0 (Sign(NaN) = 0 in 1.1.5)
+            lit(-3.75),              // 63
+            op("Frac", vec![63]),    // 64: 0.25 (x - floor(x))
+            lit(10.0),               // 65
+            lit(20.0),               // 66
+            lit(1.5),                // 67
+            op("Lerp", vec![65, 66, 67]), // 68: 25.0
+            op("LerpClamped", vec![65, 66, 67]), // 69: 20.0
+            lit(15.0),               // 70
+            op("Unlerp", vec![65, 66, 70]), // 71: 0.5
+            lit(25.0),               // 72
+            op("UnlerpClamped", vec![65, 66, 72]), // 73: 1.0
+            lit(100.0),              // 74
+            lit(200.0),              // 75
+            op("Remap", vec![65, 66, 74, 75, 72]), // 76: 250.0
             op("RemapClamped", vec![65, 66, 74, 75, 72]), // 77: 200.0
             // Divergence probes (Testing VM IEEE binary32 semantics; see
             // scripts/watch-jit-parity-run.mjs for the expected values).
-            op("Divide", vec![0, 0]),                   // 78: 0/0 = NaN
-            op("Unlerp", vec![65, 65, 70]),             // 79: equal bounds -> +Inf
-            op("Remap", vec![65, 65, 74, 75, 70]),      // 80: equal from-bounds -> +Inf
-            op("Min", vec![78, 1]),                     // 81: Min(NaN, 1) -> 1
-            op("Max", vec![78, 1]),                     // 82: Max(NaN, 1) -> 1
-            op("Clamp", vec![70, 66, 65]),              // 83: reversed bounds, x < lo -> lo = 20
-            lit(100000000.0),                           // 84: 1e8 (exact in binary32)
-            op("Rem", vec![84, 3]),                     // 85: 1e8 rem 3 = 1
-            op("Mod", vec![84, 3]),                     // 86: 1e8 mod 3 = 1
+            op("Divide", vec![0, 0]),              // 78: 0/0 = NaN
+            op("Unlerp", vec![65, 65, 70]),        // 79: equal bounds -> +Inf
+            op("Remap", vec![65, 65, 74, 75, 70]), // 80: equal from-bounds -> +Inf
+            op("Min", vec![78, 1]),                // 81: Min(NaN, 1) -> 1
+            op("Max", vec![78, 1]),                // 82: Max(NaN, 1) -> 1
+            op("Clamp", vec![70, 66, 65]),         // 83: reversed bounds, x < lo -> lo = 20
+            lit(100000000.0),                      // 84: 1e8 (exact in binary32)
+            op("Rem", vec![84, 3]),                // 85: 1e8 rem 3 = 1
+            op("Mod", vec![84, 3]),                // 86: 1e8 mod 3 = 1
         ];
         let targets = vec![
             ("add".to_owned(), 6),
