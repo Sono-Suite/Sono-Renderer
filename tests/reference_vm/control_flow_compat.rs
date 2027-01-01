@@ -136,6 +136,7 @@ fn requests_a_stage_may_not_make_are_dropped_after_their_operands_run() {
         (spawn, RefStage::UpdateSequential, false),
     ] {
         let mut vm = RefVm::new(&g.nodes).with_lifecycle_stage(stage);
+        vm.effect_clips.insert(4); // the clip operand is the marker value
         assert_eq!(vm.execute(entry), Ok(0.0));
         let requested = vm
             .effects

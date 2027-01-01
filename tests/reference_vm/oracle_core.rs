@@ -1137,15 +1137,18 @@ impl<'a> RefVm<'a> {
                         0.0
                     });
                 }
-                self.request(
-                    HostGate::Render,
-                    RefEffect::Draw {
-                        sprite_id: a[0],
-                        corners: [[a[1], a[2]], [a[3], a[4]], [a[5], a[6]], [a[7], a[8]]],
-                        z: [a[9], a[11], a[12], a[13]],
-                        alpha: a[10],
-                    },
-                );
+                // 1.1.5: a sprite the skin does not have draws nothing.
+                if resource_loaded(&self.skin_sprites, a[0]) {
+                    self.request(
+                        HostGate::Render,
+                        RefEffect::Draw {
+                            sprite_id: a[0],
+                            corners: [[a[1], a[2]], [a[3], a[4]], [a[5], a[6]], [a[7], a[8]]],
+                            z: [a[9], a[11], a[12], a[13]],
+                            alpha: a[10],
+                        },
+                    );
+                }
                 0.0
             }
             "Play" => {
@@ -1159,14 +1162,17 @@ impl<'a> RefVm<'a> {
                 let clip_id = self.eval_arg(index, 0)?;
                 let time = self.eval_arg(index, 1)?;
                 let min_distance = self.eval_arg(index, 2)?;
-                self.request(
-                    HostGate::Audio,
-                    RefEffect::Play {
-                        clip_id,
-                        min_distance,
-                        scheduled_time: Some(time),
-                    },
-                );
+                // 1.1.5: a clip that is not loaded plays nothing.
+                if resource_loaded(&self.effect_clips, clip_id) {
+                    self.request(
+                        HostGate::Audio,
+                        RefEffect::Play {
+                            clip_id,
+                            min_distance,
+                            scheduled_time: Some(time),
+                        },
+                    );
+                }
                 0.0
             }
             "Spawn" => {

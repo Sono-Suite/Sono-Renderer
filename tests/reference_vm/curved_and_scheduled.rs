@@ -65,7 +65,13 @@ pub(super) fn eval_curved(vm: &mut RefVm<'_>, index: usize, func: &str) -> Resul
             0.0
         });
     }
-    vm.request(HostGate::Render, RefEffect::CurvedDraw { kind, operands });
+    // 1.1.5 draws nothing for a sprite the skin does not have, or for fewer than one
+    // segment (the count is truncated toward zero, NaN as 0). A count of -2 or lower
+    // is not established and is not modelled.
+    let segments = operands[11] as f32 as i32;
+    if resource_loaded(&vm.skin_sprites, operands[0]) && segments >= 1 {
+        vm.request(HostGate::Render, RefEffect::CurvedDraw { kind, operands });
+    }
     Ok(0.0)
 }
 
@@ -108,6 +114,7 @@ fn ref_vm_curved_draw_pads_to_the_full_count_and_ignores_extras() {
         for count in [required, required + 1, total, total + 1] {
             let (g, entry) = curved_graph(func, count);
             let mut vm = RefVm::new(&g.nodes);
+            vm.skin_sprites.insert(1);
             assert_eq!(vm.execute(entry).unwrap(), 0.0, "{func} with {count} args");
             let expected: Vec<f64> = (0..total)
                 .map(|i| if i < count { i as f64 + 1.0 } else { 0.0 })
@@ -128,6 +135,7 @@ fn ref_vm_curved_draw_records_operands_in_documented_order() {
     // DrawCurvedBT, 19 operands: id, 8 corners, z1, a, n, p1, q1, p2, q2, z2..z4.
     let (g, entry) = curved_graph("DrawCurvedBT", 19);
     let mut vm = RefVm::new(&g.nodes);
+    vm.skin_sprites.insert(1);
     assert_eq!(vm.execute(entry).unwrap(), 0.0);
     match &vm.effects[0] {
         RefEffect::CurvedDraw { operands, .. } => {
@@ -188,5 +196,29 @@ fn ref_vm_add_life_scheduled_arity_stage_and_recording() {
         let mut vm = RefVm::new(&g.nodes).with_lifecycle_stage(stage);
         assert_eq!(vm.execute(ok), Ok(0.0), "{stage:?}");
         assert!(vm.effects.is_empty(), "{stage:?} must not schedule life");
+    }
+}
+
+#[test]
+fn draws_need_a_loaded_sprite_and_curves_a_segment() {
+    // (sprite loaded, segment count, recorded); the count is operand 11.
+    for (loaded, segments, recorded) in [
+        (true, 1.0, true),
+        (true, 2.9, true),
+        (true, 0.9, false),
+        (true, -1.0, false),
+        (false, 1.0, false),
+    ] {
+        let mut g = Graph::new();
+        let vals: Vec<usize> = (0..17)
+            .map(|i| g.val(if i == 11 { segments } else { 1.0 }))
+            .collect();
+        let entry = g.call("DrawCurvedL", &vals);
+        let mut vm = RefVm::new(&g.nodes);
+        if loaded {
+            vm.skin_sprites.insert(1);
+        }
+        assert_eq!(vm.execute(entry), Ok(0.0));
+        assert_eq!(!vm.effects.is_empty(), recorded, "{loaded} {segments}");
     }
 }

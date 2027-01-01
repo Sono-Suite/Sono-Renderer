@@ -52,6 +52,7 @@ fn ref_vm_draw_optional_z_arity_and_corner_depths() {
     let vals: Vec<usize> = (0..14).map(|i| g.val(i as f64)).collect();
     let entry = g.call("Draw", &vals);
     let mut vm = RefVm::new(&g.nodes);
+    vm.skin_sprites.insert(0);
     assert_eq!(vm.execute(entry).unwrap(), 0.0);
     match &vm.effects[0] {
         RefEffect::Draw {
@@ -70,6 +71,7 @@ fn ref_vm_draw_optional_z_arity_and_corner_depths() {
     let vals: Vec<usize> = (0..11).map(|i| g.val(i as f64)).collect();
     let entry = g.call("Draw", &vals);
     let mut vm = RefVm::new(&g.nodes);
+    vm.skin_sprites.insert(0);
     vm.execute(entry).unwrap();
     match &vm.effects[0] {
         RefEffect::Draw { z, .. } => assert_eq!(*z, [9.0, 0.0, 0.0, 0.0]),
@@ -92,6 +94,8 @@ fn ref_vm_deterministic_external_effect_recording() {
     let seq = g.call("Execute", &[draw, play, play_s, spawn]);
 
     let mut vm = RefVm::new(&g.nodes);
+    vm.skin_sprites.insert(12);
+    vm.effect_clips.insert(12);
     assert_eq!(vm.execute(seq).unwrap(), 0.0);
     assert!(vm
         .effects
