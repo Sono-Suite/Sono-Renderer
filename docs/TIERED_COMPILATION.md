@@ -1,0 +1,88 @@
+# Tiered compilation plan (v1.3.9)
+
+Scope (owner, 2027-01-01): tiered compilation for Sono-GCC and the web
+WebAssembly compiler, with a fallback so a compiler failure does not end a
+render. Both compilers stay experimental and off by default. The Testing VM stays
+the reference; it is not optimized. v1.3.9 is published only after this work, the
+Testing VM audit and the production changes that follow it are merged and
+validated.
+
+## Initial measurements
+
+One Windows PC, 640 x 360, 60 s renders, two runs each, source `698b2866`.
+"Mean" and "p99" are chart logic time per frame.
+
+| Chart | Interpreter mean / p99 (ms) | Sono-GCC mean / p99 (ms) |
+| --- | --- | --- |
+| DisplayHolic | 3.4 / 5.7 | 3.1 / 5.6 to 8.8 |
+| bike | 9.2 / 28.6 | 5.3 / 16.2 |
+| exorcist | 4.2 / 9.0 | 2.7 / 4.6 |
+| Signal | 2.0 / 3.5 | 1.5 / 2.5 |
+| DisplayHolic, notes x10 | 32.5 / 63 | 26.5 / 56 |
+| Horizon engine | 0.32 / 0.54 | 0.28 / 0.50 |
+
+Frames were identical in all six cases. Compiling takes about 3 s for the Next
+SEKAI engine (about 2.3 s of it in Cranelift), 3.6 s for Next RUSH and 0.05 s for
+Horizon. On DisplayHolic a 60 s render saves less than the compile costs.
+
+| Cranelift setting | Compile (s) | bike mean (ms) |
+| --- | --- | --- |
+| optimize for speed (current) | 2.3 | 5.3 to 5.6 |
+| no optimization | 2.1 to 2.3 | 5.6 |
+| no optimization, single-pass registers | 3.2 | 7.6 to 8.1 |
+
+The x10 chart varied from 26 to 33 ms between identical runs, so gates below need
+at least five runs on a quiet PC.
+
+Not yet measured: the web compiler's speed and compile time, and how chart logic
+time splits between calls, memory access and host work.
+
+## Design
+
+Ideas taken from V8 and LLVM, limited to what the measurements support:
+
+- **Compile lazily and in the background** (V8). Start on the interpreter and
+  switch each callback to compiled code when it is ready.
+- **Order by hotness** (V8 tier-up). Compile the callbacks that cost most first,
+  and leave run-once or never-run callbacks interpreted.
+- **Switch only between callbacks.** No switching inside a running loop.
+- **Optimize a few hot callbacks harder** (LLVM's inlining and repeated-work
+  removal), only if a prototype shows it pays.
+
+There is no separate quick native tier: Cranelift without optimization is barely
+faster to compile. Tiers are therefore **T0** interpreter, **T1** background
+compiled code, **T2** inlined hot callbacks (conditional). In the browser the
+browser already tiers WebAssembly itself, so the page provides T0 and T1.
+
+## Never ending a render
+
+| Failure | Handling |
+| --- | --- |
+| Compile error or panic | Stay on the interpreter and say so |
+| Compiled callback reports an error | Same result or error as the interpreter |
+| Native crash or hang during export | Export runs in a child process; restart it interpreted |
+| Native crash in desktop preview | Marker file; compiled mode stays off for that engine at next start |
+| WebAssembly trap in the browser | Rebuild the renderer interpreted |
+
+A native crash cannot be recovered inside the process that crashed. None of this
+detects wrong pictures; differential tests and frame comparison do.
+
+## Steps and gates
+
+Each step lands on `dev` separately and must keep frames identical to the
+interpreter on the six cases above.
+
+1. **Fallback.** Force a compile failure, a panic and a child crash in tests.
+2. **Background T1 for Sono-GCC.** First frame no slower than interpreted; tests
+   force the switch at different points.
+3. **Hot-first, per callback.** Less compile time before the hot callbacks are
+   compiled, with steady speed not worse.
+4. **Web baseline, then background T1 in the browser.** No new interface stalls.
+5. **T2 prototype.** Hand-inline the costliest callback. Continue only if that
+   callback is at least twice as fast.
+6. **Measure and report** all six cases, mean and p99, against `698b2866`.
+
+## References
+
+- [Liftoff, V8's baseline WebAssembly compiler](https://v8.dev/blog/liftoff)
+- [V8 WebAssembly compilation pipeline](https://v8.dev/docs/wasm-compilation-pipeline)
