@@ -279,8 +279,11 @@ fn backend_matrix_literal_tables_on_every_reachable_backend() {
 ///   some ops (unspecified by the wiki).
 /// - `non-integer-offset`: RefVm rejects fractional stack offsets; production
 ///   returns 0 (unspecified by the wiki).
-/// - `instance-id-origin`: RefVm starts instance ids at 1 (matrix assumption);
-///   production returns 0 for the first instance.
+/// - `outside-block`: 1.1.5 ignores a Break with no enclosing Block; production errors.
+/// - `non-exact-address`: 1.1.5 reads 0 and skips the write for a fractional block id;
+///   production errors.
+/// - `easing-binary32`: 1.1.5 evaluates easing curves in binary32.
+/// - `numeric-edge`: 1.1.5 rounds halves to even and resolves NaN ratios to a bound.
 const KNOWN_ARITY_DISCREPANCIES: &[(&str, &str)] = &[
     ("TimeToScaledTime", "no-configured-map"),
     ("TimeToStartingScaledTime", "no-configured-map"),
@@ -290,16 +293,42 @@ const KNOWN_ARITY_DISCREPANCIES: &[(&str, &str)] = &[
     ("Spawn", "non-integer-id"),
     ("StopLooped", "non-integer-id"),
     ("StopLoopedScheduled", "non-integer-id"),
-    ("StackEnter", "non-integer-offset"),
-    ("StackGrow", "non-integer-offset"),
-    ("StackGet", "non-integer-offset"),
-    ("StackSet", "non-integer-offset"),
-    ("StackGetFrame", "non-integer-offset"),
-    ("StackSetFrame", "non-integer-offset"),
-    ("StackSetPointer", "non-integer-offset"),
-    ("StackSetFramePointer", "non-integer-offset"),
-    ("PlayLooped", "instance-id-origin"),
-    ("PlayLoopedScheduled", "instance-id-origin"),
+    ("Break", "outside-block"),
+    ("Copy", "non-exact-address"),
+    ("DecrementPost", "non-exact-address"),
+    ("DecrementPostShifted", "non-exact-address"),
+    ("DecrementPre", "non-exact-address"),
+    ("DecrementPreShifted", "non-exact-address"),
+    ("EaseInBack", "easing-binary32"),
+    ("EaseInCirc", "easing-binary32"),
+    ("EaseInElastic", "easing-binary32"),
+    ("EaseOutInElastic", "easing-binary32"),
+    ("EaseOutInExpo", "easing-binary32"),
+    ("IncrementPost", "non-exact-address"),
+    ("IncrementPostShifted", "non-exact-address"),
+    ("IncrementPre", "non-exact-address"),
+    ("IncrementPreShifted", "non-exact-address"),
+    ("PlayLooped", "non-integer-id"),
+    ("PlayLoopedScheduled", "non-integer-id"),
+    ("RemapClamped", "numeric-edge"),
+    ("Round", "numeric-edge"),
+    ("Set", "non-exact-address"),
+    ("SetAdd", "non-exact-address"),
+    ("SetAddShifted", "non-exact-address"),
+    ("SetDivide", "non-exact-address"),
+    ("SetDivideShifted", "non-exact-address"),
+    ("SetMod", "non-exact-address"),
+    ("SetModShifted", "non-exact-address"),
+    ("SetMultiply", "non-exact-address"),
+    ("SetMultiplyShifted", "non-exact-address"),
+    ("SetPower", "non-exact-address"),
+    ("SetPowerShifted", "non-exact-address"),
+    ("SetRem", "non-exact-address"),
+    ("SetRemShifted", "non-exact-address"),
+    ("SetShifted", "non-exact-address"),
+    ("SetSubtract", "non-exact-address"),
+    ("SetSubtractShifted", "non-exact-address"),
+    ("UnlerpClamped", "numeric-edge"),
 ];
 
 /// Value and arity differential over every executed official name. RefVm is the
@@ -448,6 +477,9 @@ fn backend_sono_gcc_native_roots_match_reference_where_compiled() {
     let root_ids: Vec<usize> = roots.iter().map(|(_, _, r)| *r).collect();
     let native = sono_gcc_native_roots(&g.nodes, &root_ids)
         .expect("Sono-GCC batch compile (requires a native toolchain)");
+    // Recorded differences from 1.1.5 (NaN ratios); each must still reproduce.
+    let known = ["RemapClamped", "UnlerpClamped"];
+    let mut reproduced = Vec::new();
     let mut mismatches = Vec::new();
     let mut native_count = 0;
     for ((name, arity, root), has_native) in roots.iter().zip(&native) {
@@ -457,6 +489,10 @@ fn backend_sono_gcc_native_roots_match_reference_where_compiled() {
             native_count += 1;
         }
         if !same_outcome(&reference.outcome, &via_sono.outcome) {
+            if known.contains(&name.as_str()) {
+                reproduced.push(name.clone());
+                continue;
+            }
             mismatches.push(format!(
                 "{name} arity {arity}: sono_gcc {:?} vs RefVm {:?}",
                 via_sono.outcome, reference.outcome
@@ -471,6 +507,10 @@ fn backend_sono_gcc_native_roots_match_reference_where_compiled() {
         mismatches.is_empty(),
         "Sono-GCC disagrees with RefVm:\n{}",
         mismatches.join("\n")
+    );
+    assert_eq!(
+        reproduced, known,
+        "a recorded difference no longer reproduces"
     );
 }
 
@@ -512,7 +552,28 @@ fn findings_sono_gcc_switch_integer_fractional_discriminant() {
 /// `findings_dispositions.rs`; backend output is compared to them, never copied.
 /// Each mismatch must be listed as (backend, finding, name). The list fails on a new
 /// mismatch and on a stale entry. Listed items are reported for Phase 2, not fixed here.
-const KNOWN_BACKEND_FINDING_DISCREPANCIES: &[(&str, &str, &str)] = &[];
+const KNOWN_BACKEND_FINDING_DISCREPANCIES: &[(&str, &str, &str)] = &[
+    (
+        "compiled-graph",
+        "B4-DV5",
+        "set_add_reads_old_value_after_value_operand",
+    ),
+    (
+        "sono-gcc",
+        "B4-DV5",
+        "set_add_reads_old_value_after_value_operand",
+    ),
+    (
+        "compiled-graph",
+        "B6-BR",
+        "break_leaves_the_enclosing_block_not_the_loop",
+    ),
+    (
+        "sono-gcc",
+        "B6-BR",
+        "break_leaves_the_enclosing_block_not_the_loop",
+    ),
+];
 
 #[test]
 fn findings_compiled_graph_and_sono_gcc_agree_or_are_known() {

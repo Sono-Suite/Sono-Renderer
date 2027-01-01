@@ -28,6 +28,8 @@ mod backend_runs;
 mod block_write_permissions;
 #[path = "reference_vm/composition.rs"]
 mod composition;
+#[path = "reference_vm/control_flow_compat.rs"]
+mod control_flow_compat;
 #[path = "reference_vm/curved_and_scheduled.rs"]
 mod curved_and_scheduled;
 #[path = "reference_vm/documented_operations.rs"]
@@ -42,10 +44,14 @@ mod findings_dispositions;
 mod guard;
 #[path = "reference_vm/math_literals.rs"]
 mod math_literals;
+#[path = "reference_vm/memory_compat.rs"]
+mod memory_compat;
 #[path = "reference_vm/mode_backends.rs"]
 mod mode_backends;
 #[path = "reference_vm/mode_contracts.rs"]
 mod mode_contracts;
+#[path = "reference_vm/numeric_compat.rs"]
+mod numeric_compat;
 #[path = "reference_vm/random.rs"]
 mod random;
 #[path = "support/skip_report.rs"]

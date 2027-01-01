@@ -21,8 +21,9 @@ fn ref_vm_enforced_memory_policy_and_checkpoint_restore() {
     assert_eq!(vm.execute(w_ent).unwrap(), 5.0);
     assert_eq!(vm.memory.get(&(3000, 0)), None);
     assert_eq!(vm.memory.get(&(4000, 0)), None);
-    // Temporary Memory overflow is not a denial and stays an error.
-    assert!(vm.execute(w_tmp_oob).unwrap_err().contains("out of bounds"));
+    // A write past the last Temporary Memory slot is skipped like a denied one.
+    assert_eq!(vm.execute(w_tmp_oob), Ok(5.0));
+    assert!(vm.memory.is_empty());
 
     // Checkpoint & restore across UpdateParallel write.
     let mut vm2 = RefVm::new(&g.nodes).with_lifecycle_stage(RefStage::UpdateParallel);
@@ -35,9 +36,10 @@ fn ref_vm_enforced_memory_policy_and_checkpoint_restore() {
 
 #[test]
 fn ref_vm_draw_optional_z_arity_and_corner_depths() {
-    // Eleven operands: z1 applies to every corner (ASSUMPTION for the absent z2-z4).
-    // Fourteen operands: z2, z3, z4 map to TL, TR, BR respectively.
-    for count in [10usize, 12, 13, 15] {
+    // At least eleven operands; missing z2-z4 are 0 and operands after the 14th are
+    // ignored. Fourteen operands: z2, z3, z4 map to TL, TR, BR respectively.
+    {
+        let count = 10usize;
         let mut g = Graph::new();
         let vals: Vec<usize> = (0..count).map(|i| g.val(i as f64)).collect();
         let entry = g.call("Draw", &vals);
@@ -70,7 +72,7 @@ fn ref_vm_draw_optional_z_arity_and_corner_depths() {
     let mut vm = RefVm::new(&g.nodes);
     vm.execute(entry).unwrap();
     match &vm.effects[0] {
-        RefEffect::Draw { z, .. } => assert_eq!(*z, [9.0; 4]),
+        RefEffect::Draw { z, .. } => assert_eq!(*z, [9.0, 0.0, 0.0, 0.0]),
         other => panic!("unexpected effect {other:?}"),
     }
 }
@@ -95,7 +97,8 @@ fn ref_vm_deterministic_external_effect_recording() {
         .effects
         .iter()
         .any(|e| matches!(e, RefEffect::Draw { sprite_id, .. } if *sprite_id == 12.0)));
-    assert!(vm.effects.iter().any(|e| matches!(
+    // Watch ignores an immediate Play.
+    assert!(!vm.effects.iter().any(|e| matches!(
         e,
         RefEffect::Play {
             scheduled_time: None,
@@ -367,9 +370,8 @@ fn ref_vm_break_unwind_clears_signal_for_subsequent_calls() {
     assert_eq!(vm.execute(clean_blk).unwrap(), 99.0);
     assert_eq!(vm.break_signal, None);
 
-    // Unmatched Break returns Err cleanly and leaves VM reusable.
-    let err = vm.execute(unmatched).unwrap_err();
-    assert!(err.contains("outside a Block"), "unexpected error: {err}");
+    // A Break with no Block to leave does nothing and yields its value (1.1.5).
+    assert_eq!(vm.execute(unmatched).unwrap(), 7.0);
     assert_eq!(vm.break_signal, None);
     assert_eq!(vm.block_depth, 0);
     assert_eq!(vm.execute(clean_blk).unwrap(), 99.0);
@@ -418,20 +420,20 @@ fn ref_vm_records_exact_read_write_side_effect_order() {
         ]
     );
 
-    // 2. SetAdd(10000, 0, Get(1)): reads target slot 0, then rhs slot 1, then writes slot 0.
+    // 2. SetAdd(10000, 0, Get(1)): reads rhs slot 1, then target slot 0, then writes slot 0.
     assert_eq!(vm.execute(set_add).unwrap(), 30.0);
     assert_eq!(
         vm.effects,
         vec![
             RefEffect::MemoryRead {
                 block: 10000,
-                slot: 0,
-                value: 10.0,
+                slot: 1,
+                value: 20.0,
             },
             RefEffect::MemoryRead {
                 block: 10000,
-                slot: 1,
-                value: 20.0,
+                slot: 0,
+                value: 10.0,
             },
             RefEffect::MemoryWrite {
                 block: 10000,
@@ -480,16 +482,11 @@ fn ref_vm_records_exact_read_write_side_effect_order() {
         ]
     );
 
-    // 5. Copy(10000, 0, 10000, 2, 2): reads all source slots (0, 1) before writing dst slots (2, 3).
+    // 5. Copy(10000, 0, 10000, 2, 2): copies like a move, here from the last slot down.
     assert_eq!(vm.execute(copy_n).unwrap(), 0.0);
     assert_eq!(
         vm.effects,
         vec![
-            RefEffect::MemoryRead {
-                block: 10000,
-                slot: 0,
-                value: 32.0,
-            },
             RefEffect::MemoryRead {
                 block: 10000,
                 slot: 1,
@@ -497,15 +494,20 @@ fn ref_vm_records_exact_read_write_side_effect_order() {
             },
             RefEffect::MemoryWrite {
                 block: 10000,
-                slot: 2,
-                old: 0.0,
-                new: 32.0,
-            },
-            RefEffect::MemoryWrite {
-                block: 10000,
                 slot: 3,
                 old: 0.0,
                 new: 20.0,
+            },
+            RefEffect::MemoryRead {
+                block: 10000,
+                slot: 0,
+                value: 32.0,
+            },
+            RefEffect::MemoryWrite {
+                block: 10000,
+                slot: 2,
+                old: 0.0,
+                new: 32.0,
             },
         ]
     );

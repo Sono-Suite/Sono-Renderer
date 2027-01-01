@@ -3,145 +3,181 @@
 
 use super::*;
 
+/// Sonolus clamps every easing input to [0, 1] and evaluates the curve in binary32
+/// (compatibility research). NaN clamps to 1. Only the transcendental functions and
+/// their argument conversion use binary64.
 pub(crate) fn ref_ease(name: &str, value: f64) -> Option<f64> {
     let suffix = name.strip_prefix("Ease")?;
     let (direction, family) = ["InOut", "OutIn", "In", "Out"]
         .into_iter()
         .find_map(|d| suffix.strip_prefix(d).map(|f| (d, f)))?;
-    if !matches!(
-        family,
-        "Sine" | "Quad" | "Cubic" | "Quart" | "Quint" | "Expo" | "Circ" | "Back" | "Elastic"
-    ) {
-        return None;
-    }
-
-    pub(crate) fn ease_in(family: &str, x: f64) -> f64 {
-        match family {
-            "Sine" => 1.0 - (x * std::f64::consts::FRAC_PI_2).cos(),
-            "Quad" => x * x,
-            "Cubic" => x * x * x,
-            "Quart" => x * x * x * x,
-            "Quint" => x * x * x * x * x,
-            "Expo" => {
-                if x == 0.0 {
-                    0.0
-                } else {
-                    (10.0 * x - 10.0).exp2()
-                }
-            }
-            "Circ" => 1.0 - (1.0 - x * x).sqrt(),
-            "Back" => {
-                pub(crate) const C1: f64 = 1.70158;
-                pub(crate) const C3: f64 = C1 + 1.0;
-                C3 * x * x * x - C1 * x * x
-            }
-            "Elastic" => {
-                if x == 0.0 {
-                    0.0
-                } else if x == 1.0 {
-                    1.0
-                } else {
-                    -(10.0 * x - 10.0).exp2()
-                        * ((x * 10.0 - 10.75) * (2.0 * std::f64::consts::PI / 3.0)).sin()
-                }
-            }
-            _ => unreachable!(),
-        }
-    }
-
-    pub(crate) fn ease_out(family: &str, x: f64) -> f64 {
-        match family {
-            "Sine" => (x * std::f64::consts::FRAC_PI_2).sin(),
-            "Quad" => 1.0 - (1.0 - x) * (1.0 - x),
-            "Cubic" => {
-                let t = 1.0 - x;
-                1.0 - t * t * t
-            }
-            "Quart" => {
-                let t = 1.0 - x;
-                1.0 - t * t * t * t
-            }
-            "Quint" => {
-                let t = 1.0 - x;
-                1.0 - t * t * t * t * t
-            }
-            "Expo" => {
-                if x == 1.0 {
-                    1.0
-                } else {
-                    -((-10.0 * x) * std::f64::consts::LN_2).exp_m1()
-                }
-            }
-            "Circ" => (1.0 - (x - 1.0) * (x - 1.0)).sqrt(),
-            "Back" => {
-                pub(crate) const C1: f64 = 1.70158;
-                pub(crate) const C3: f64 = C1 + 1.0;
-                let t = x - 1.0;
-                1.0 + C3 * t * t * t + C1 * t * t
-            }
-            "Elastic" => {
-                if x == 0.0 {
-                    0.0
-                } else if x == 1.0 {
-                    1.0
-                } else {
-                    (-10.0 * x).exp2()
-                        * ((x * 10.0 - 0.75) * (2.0 * std::f64::consts::PI / 3.0)).sin()
-                        + 1.0
-                }
-            }
-            _ => unreachable!(),
-        }
-    }
-
-    Some(match direction {
-        "In" => ease_in(family, value),
-        "Out" => ease_out(family, value),
-        "InOut" => match family {
-            "Back" => {
-                pub(crate) const C1: f64 = 1.70158;
-                let c2 = C1 * 1.525;
-                if value < 0.5 {
-                    let d = 2.0 * value;
-                    d * d * ((c2 + 1.0) * d - c2) / 2.0
-                } else {
-                    let s = 2.0 * value - 2.0;
-                    (s * s * ((c2 + 1.0) * s + c2) + 2.0) / 2.0
-                }
-            }
-            "Elastic" => {
-                if value == 0.0 {
-                    0.0
-                } else if value == 1.0 {
-                    1.0
-                } else {
-                    let c5 = 2.0 * std::f64::consts::PI / 4.5;
-                    if value < 0.5 {
-                        -((20.0 * value - 10.0).exp2() * ((20.0 * value - 11.125) * c5).sin()) / 2.0
-                    } else {
-                        (((-20.0 * value + 10.0).exp2()) * ((20.0 * value - 11.125) * c5).sin())
-                            / 2.0
-                            + 1.0
-                    }
-                }
-            }
-            _ => {
-                if value < 0.5 {
-                    ease_in(family, value * 2.0) / 2.0
-                } else {
-                    ease_out(family, value * 2.0 - 1.0) / 2.0 + 0.5
-                }
-            }
-        },
-        "OutIn" => {
-            if value < 0.5 {
-                ease_out(family, value * 2.0) / 2.0
-            } else {
-                ease_in(family, value * 2.0 - 1.0) / 2.0 + 0.5
-            }
-        }
+    let x = clamp01(value) as f32;
+    let result = match family {
+        "Sine" => ease_sine(direction, x),
+        "Quad" => ease_power(direction, 2, x),
+        "Cubic" => ease_power(direction, 3, x),
+        "Quart" => ease_power(direction, 4, x),
+        "Quint" => ease_power(direction, 5, x),
+        "Expo" => ease_expo(direction, x),
+        "Circ" => ease_circ(direction, x),
+        "Back" => ease_back(direction, x),
+        "Elastic" => ease_elastic(direction, x),
         _ => return None,
-    })
+    };
+    Some(f64::from(result))
+}
+
+/// `value` limited to [0, 1]; NaN becomes 1 and negative zero is kept.
+pub(crate) fn clamp01(value: f64) -> f64 {
+    let upper = if value > 1.0 || value.is_nan() {
+        1.0
+    } else {
+        value
+    };
+    if upper < 0.0 {
+        0.0
+    } else {
+        upper
+    }
+}
+
+fn sin32(x: f32) -> f32 {
+    f64::from(x).sin() as f32
+}
+
+fn cos32(x: f32) -> f32 {
+    f64::from(x).cos() as f32
+}
+
+fn pow2(x: f32) -> f32 {
+    2.0_f64.powf(f64::from(x)) as f32
+}
+
+fn ease_sine(direction: &str, x: f32) -> f32 {
+    let pi = std::f32::consts::PI;
+    match direction {
+        "In" => 1.0 - cos32(x * pi * 0.5),
+        "Out" => sin32(x * pi * 0.5),
+        "InOut" => (cos32(x * pi) - 1.0) * -0.5,
+        _ if x < 0.5 => sin32(x * pi) * 0.5,
+        _ => cos32((x - 0.5) * pi) * -0.5 + 1.0,
+    }
+}
+
+/// Quad, Cubic, Quart and Quint, multiplying one factor at a time.
+fn ease_power(direction: &str, degree: u32, x: f32) -> f32 {
+    let times = |start: f32, factor: f32| (1..degree).fold(start, |acc, _| acc * factor);
+    match direction {
+        "In" => times(x, x),
+        "Out" => 1.0 - times(1.0 - x, 1.0 - x),
+        "InOut" if x < 0.5 => times((1u32 << (degree - 1)) as f32 * x, x),
+        "InOut" => {
+            let u = 2.0 - (x + x);
+            times(u, u) * -0.5 + 1.0
+        }
+        _ if x < 0.5 => {
+            let u = 1.0 - (x + x);
+            0.5 - times(u * 0.5, u)
+        }
+        _ => {
+            let u = (x + x) - 1.0;
+            times(u * 0.5, u) + 0.5
+        }
+    }
+}
+
+fn ease_expo(direction: &str, x: f32) -> f32 {
+    match direction {
+        "In" if x == 0.0 => 0.0,
+        "In" => pow2(x * 10.0 - 10.0),
+        "Out" if x == 1.0 => 1.0,
+        "Out" => 1.0 - pow2(x * -10.0),
+        _ if x == 0.0 => 0.0,
+        _ if x == 1.0 => 1.0,
+        "InOut" if x < 0.5 => pow2(x * 20.0 - 10.0) * 0.5,
+        "InOut" => pow2(10.0 - x * 20.0) * -0.5 + 1.0,
+        _ if x < 0.5 => 0.5 - pow2(x * -20.0) * 0.5,
+        _ => pow2(x * 20.0 - 20.0) * 0.5 + 0.5,
+    }
+}
+
+fn ease_circ(direction: &str, x: f32) -> f32 {
+    match direction {
+        "In" => 1.0 - (1.0 - x * x).sqrt(),
+        "Out" => (1.0 - (x - 1.0) * (x - 1.0)).sqrt(),
+        "InOut" if x < 0.5 => 0.5 - (x * -4.0 * x + 1.0).sqrt() * 0.5,
+        "InOut" => {
+            let u = 2.0 - (x + x);
+            (1.0 - u * u).sqrt() * 0.5 + 0.5
+        }
+        _ => {
+            let u = (x + x) - 1.0;
+            let root = (1.0 - u * u).sqrt();
+            if x < 0.5 {
+                root * 0.5
+            } else {
+                root * -0.5 + 1.0
+            }
+        }
+    }
+}
+
+/// The overshoot constants are the binary32 values of 1.70158 and derived products;
+/// InOut and OutIn use no additional 1.525 factor.
+fn ease_back(direction: &str, x: f32) -> f32 {
+    const C1: f32 = 1.701_58;
+    const C3: f32 = 2.701_58;
+    const HIGH: f32 = 1.350_79;
+    const LOW: f32 = 0.850_79;
+    match direction {
+        "In" => C3 * x * x * x - C1 * x * x,
+        "Out" => {
+            let t = x - 1.0;
+            t * (t * (t * C3)) + 1.0 + t * (t * C1)
+        }
+        "InOut" if x < 0.5 => 10.806_32 * x * x * x - 3.403_16 * x * x,
+        "InOut" => {
+            let t = (x + x) - 2.0;
+            t * (t * (t * HIGH)) + 1.0 + t * (t * LOW)
+        }
+        _ => {
+            let t = (x + x) - 1.0;
+            let square = t * (t * LOW);
+            let signed = if x < 0.5 { square } else { -square };
+            t * (t * (t * HIGH)) + 0.5 + signed
+        }
+    }
+}
+
+fn ease_elastic(direction: &str, x: f32) -> f32 {
+    if x == 0.0 {
+        return 0.0;
+    }
+    if x == 1.0 {
+        return 1.0;
+    }
+    // The sine of `(shifted * 2 * pi) / 3`, where `shifted` includes the phase.
+    let wave = |shifted: f32| sin32((shifted + shifted) * std::f32::consts::PI / 3.0);
+    match direction {
+        "In" => {
+            let s = x * 10.0;
+            -(pow2(s - 10.0) * wave(s - 10.75))
+        }
+        "Out" => wave(x * 10.0 - 0.75) * pow2(x * -10.0) + 1.0,
+        "InOut" => {
+            let s = x * 20.0;
+            if x < 0.5 {
+                wave(s - 10.75) * pow2(s - 10.0) * -0.5
+            } else {
+                wave(s - 10.75) * pow2(10.0 - s) * 0.5 + 1.0
+            }
+        }
+        _ if x < 0.5 => pow2(x * -20.0) * 0.5 * wave(x * 20.0 - 0.75) + 0.5,
+        _ => {
+            let s = ((x + x) - 1.0) * 10.0;
+            0.5 - pow2(s - 10.0) * 0.5 * wave(s - 10.75)
+        }
+    }
 }
 
 pub(crate) fn f32_boundary(v: f64) -> f64 {
@@ -179,21 +215,6 @@ pub(crate) fn to_i64(value: f64) -> Result<i64, String> {
         return Err(format!("expected finite integer, got {value}"));
     }
     Ok(value as i64)
-}
-
-pub(crate) fn to_usize(value: f64) -> Result<usize, String> {
-    let upper = (usize::MAX as u128 + 1) as f64;
-    if !value.is_finite() || value.fract() != 0.0 || value < 0.0 || value >= upper {
-        return Err(format!("expected finite non-negative integer, got {value}"));
-    }
-    Ok(value as usize)
-}
-
-pub(crate) fn to_usize_for_block(block: i64, value: f64) -> Result<Option<usize>, String> {
-    if matches!(block, 4000..=4002) && value.is_finite() && value < 0.0 {
-        return Ok(None);
-    }
-    to_usize(value).map(Some)
 }
 
 // ---------------- Graph builder helpers ----------------
@@ -312,5 +333,59 @@ pub(crate) fn classify_vm_error(message: &str) -> VmErrorKind {
         VmErrorKind::InvalidArg
     } else {
         VmErrorKind::Other
+    }
+}
+
+// ---------------- Scalar operations with application-specific edge behaviour ----------------
+
+/// NaN operands return NaN (so `Power(NaN, 0)` and `Power(1, NaN)` are NaN), -1 raised to
+/// an infinity is NaN, and a zero result is positive.
+pub(crate) fn ref_pow(base: f64, exponent: f64) -> f64 {
+    if base.is_nan() || exponent.is_nan() || (base == -1.0 && exponent.is_infinite()) {
+        return f64::NAN;
+    }
+    let result = base.powf(exponent);
+    if result == 0.0 {
+        0.0
+    } else {
+        result
+    }
+}
+
+/// A NaN operand is ignored; equal operands (including signed zeros) give the second.
+pub(crate) fn ref_min(a: f64, b: f64) -> f64 {
+    if a < b || b.is_nan() {
+        a
+    } else {
+        b
+    }
+}
+
+/// As `ref_min`, for the larger operand.
+pub(crate) fn ref_max(a: f64, b: f64) -> f64 {
+    if a > b || b.is_nan() {
+        a
+    } else {
+        b
+    }
+}
+
+/// Upper bound first, then lower bound: NaN `x` gives `hi`, inverted bounds give `lo`.
+pub(crate) fn ref_clamp(x: f64, lo: f64, hi: f64) -> f64 {
+    let upper = if hi < x || x.is_nan() { hi } else { x };
+    if upper < lo || upper.is_nan() {
+        lo
+    } else {
+        upper
+    }
+}
+
+/// Halves round to even; both zeros give positive zero, while values that round to zero
+/// from below give negative zero.
+pub(crate) fn ref_round(x: f64) -> f64 {
+    if x == 0.0 {
+        0.0
+    } else {
+        x.round_ties_even()
     }
 }

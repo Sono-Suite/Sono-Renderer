@@ -1,20 +1,19 @@
-//! Testing VM: per-stage read and write permissions of every documented Watch block.
+//! Testing VM: per-stage read and write permissions of the Watch memory blocks.
 //!
-//! Classification: documentation-supported, not independently verified against the
-//! application. Expectations come from the official pages, accessed 2026-12-27:
+//! Classification: compatibility research on Sonolus 1.1.5, checked against the official
+//! pages (accessed 2026-12-27):
 //! - <https://wiki.sonolus.com/engine-specs/watch-blocks/overview> (read and write tables);
-//! - the 29 per-block pages under `/engine-specs/watch-blocks/`, whose write columns all
-//!   agree with the overview.
+//! - the per-block pages under `/engine-specs/watch-blocks/`.
 //!
-//! Known disagreements between official sources:
-//! - Entity Input (4004) writes: the wiki allows every stage except `updateSpawn` (followed
-//!   here). Sonolus's compiler (`sonolus.js-compiler`, "Support Sonolus 1.1.5") lets engines
-//!   write it at `preprocess` only. It agrees with the wiki on the other blocks it declares.
-//! - Reads of 4000-4006 at `updateSpawn`: the overview denies them, the block pages allow
-//!   them. Unresolved; the Testing VM rejects the read instead of choosing.
+//! Where 1.1.5 differs from those pages the application is followed:
+//! - Entity Input (4004) is writable at `preprocess` only. The pages allow every stage but
+//!   `updateSpawn`; Sonolus's compiler (`sonolus.js-compiler`) also allows `preprocess` only.
+//!   This replaces the owner decision of 2026-12-28 to follow the pages.
+//! - Reads of 4000-4006 at `updateSpawn`, on which the pages disagree, yield 0.
+//! - 4104 is not a Watch block: it reads 0 and ignores writes.
 //!
-//! The pages do not say what a denied write returns; the silent-skip rule is compatibility
-//! research (see `docs/REFERENCE_VM.md`). The pages carry no version statement.
+//! A denied write is skipped and the instruction still yields its value. The write rows of
+//! `spawnTime` and `despawnTime` follow the pages and are not verified.
 
 use super::*;
 
@@ -36,7 +35,7 @@ const ALL_BUT_UPDATE_SPAWN: &str = "11111110";
 const ALWAYS: &str = "11111111";
 const NEVER: &str = "00000000";
 
-/// The official write table, one row per documented block.
+/// The write table, one row per Watch block.
 const WRITE_TABLE: [(i64, &str); 29] = [
     (1000, PREPROCESS),
     (1001, NEVER),
@@ -56,7 +55,7 @@ const WRITE_TABLE: [(i64, &str); 29] = [
     (4001, PREPROCESS),
     (4002, PRE_AND_SEQUENTIAL),
     (4003, NEVER),
-    (4004, ALL_BUT_UPDATE_SPAWN),
+    (4004, PREPROCESS),
     (4005, PREPROCESS),
     (4006, PREPROCESS),
     (4101, PREPROCESS),
@@ -70,7 +69,7 @@ const WRITE_TABLE: [(i64, &str); 29] = [
 ];
 
 #[test]
-fn every_documented_block_follows_the_official_write_table() {
+fn every_block_follows_the_write_table() {
     for (block, mask) in WRITE_TABLE {
         for (stage, allowed) in STAGES.into_iter().zip(mask.chars()) {
             let mut g = Graph::new();
@@ -90,50 +89,24 @@ fn every_documented_block_follows_the_official_write_table() {
     }
 }
 
-fn disputed_read(block: i64, stage: RefStage) -> bool {
-    stage == RefStage::UpdateSpawn && [4000, 4001, 4002, 4003, 4004, 4005, 4006].contains(&block)
-}
-
 #[test]
-fn every_documented_block_is_readable_unless_the_official_pages_disagree() {
-    for (block, _) in WRITE_TABLE {
-        for stage in STAGES {
-            let mut g = Graph::new();
-            let blk = g.val(block as f64);
-            let idx = g.val(0.0);
-            let entry = g.call("Get", &[blk, idx]);
-            let mut vm = RefVm::new(&g.nodes).with_lifecycle_stage(stage);
-            let result = vm.execute(entry);
-            if disputed_read(block, stage) {
-                let error = result.expect_err("disputed read must not produce a value");
-                assert!(error.contains("unresolved"), "{error}");
-            } else {
-                assert_eq!(result, Ok(0.0), "Get {block} at {stage:?}");
-            }
-        }
-    }
-}
-
-#[test]
-fn every_reading_instruction_goes_through_the_read_gate() {
-    // Each call reads Entity Memory (4000), which is disputed at updateSpawn.
-    let calls: [(&str, &[f64]); 8] = [
-        ("Get", &[4000.0, 0.0]),
-        ("GetShifted", &[4000.0, 0.0, 0.0, 1.0]),
-        ("GetPointed", &[4000.0, 0.0, 0.0]),
-        ("SetAdd", &[4000.0, 0.0, 1.0]),
-        ("SetAddShifted", &[4000.0, 0.0, 0.0, 1.0, 1.0]),
-        ("SetPointed", &[4000.0, 0.0, 0.0, 1.0]),
-        ("IncrementPre", &[4000.0, 0.0]),
-        ("Copy", &[4000.0, 0.0, 10000.0, 0.0, 1.0]),
+fn entity_blocks_read_zero_at_update_spawn() {
+    // Each call reads slot 0 of an entity block that holds 7.
+    let calls: [(&str, &[f64], f64); 5] = [
+        ("Get", &[4000.0, 0.0], 0.0),
+        ("GetShifted", &[4000.0, 0.0, 0.0, 1.0], 0.0),
+        ("SetAdd", &[4000.0, 0.0, 1.0], 1.0),
+        ("IncrementPost", &[4000.0, 0.0], 1.0),
+        ("Copy", &[4000.0, 0.0, 10000.0, 0.0, 1.0], 0.0),
     ];
-    for (name, args) in calls {
+    for (name, args, expected) in calls {
         let mut g = Graph::new();
         let nodes: Vec<usize> = args.iter().map(|value| g.val(*value)).collect();
         let entry = g.call(name, &nodes);
         let mut vm = RefVm::new(&g.nodes).with_lifecycle_stage(RefStage::UpdateSpawn);
-        let error = vm.execute(entry).expect_err(name);
-        assert!(error.contains("unresolved"), "{name}: {error}");
+        vm.set_mem(4000, 0, 7.0);
+        assert_eq!(vm.execute(entry), Ok(expected), "{name}");
+        assert_eq!(vm.memory.get(&(4000, 0)).copied(), Some(7.0), "{name}");
     }
 }
 

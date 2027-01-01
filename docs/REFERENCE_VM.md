@@ -71,26 +71,26 @@ Status legend:
 
 | Family | Operations | Status | Notes |
 | --- | --- | --- | --- |
-| Scalar arithmetic (18) | `Add`, `Subtract`, `Multiply`, `Divide`, `Mod`, `Rem`, `Power`, `Negate`, `Abs`, `Min`, `Max`, `Clamp`, `Lerp`, `LerpClamped`, `Unlerp`, `UnlerpClamped`, `Remap`, `RemapClamped` | Differential (partly-assumed); `Min`, `Max`, `Clamp`, `Lerp`, `Mod`, `Rem`, `Round` and others are not independent | Binary32 boundary rounding; `Mod` uses `((lhs % rhs) + rhs) % rhs` in `f32`; `Unlerp(min, max, value)`. |
-| Comparisons & logic (9) | `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr`, `Not`, `And`, `Or` | Mixed: `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr` are independent; `Not`, `And`, `Or` are partly-assumed | `And` short-circuits on `== 0.0` (else last operand); `Or` short-circuits on `!= 0.0` (else `0.0`). |
-| Math (19) | `Floor`, `Ceil`, `Round`, `Trunc`, `Frac`, `Sign`, `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Arctan2`, `Sinh`, `Cosh`, `Tanh`, `Log`, `Radian`, `Degree` | Differential (partly-assumed) | `Round` uses Rust `f64::round` (ties away from zero; spec leaves ties unspecified). |
-| Control flow (11) | `Execute`, `Execute0`, `If`, `While`, `DoWhile`, `Block`, `Break`, `Switch`, `SwitchWithDefault`, `SwitchInteger`, `SwitchIntegerWithDefault` | Differential (partly-assumed) | Multi-level `Break(count, value)` unwinds `count` enclosing `Block`/`While`/`DoWhile` scopes. |
-| Memory direct/shifted/pointed | `Get`, `Set`, `GetShifted`, `SetShifted`, `GetPointed`, `SetPointed`, `SetAdd*`, `SetSubtract*`, `SetMultiply*`, `SetDivide*`, `SetMod*`, `SetRem*`, `SetPower*`, `IncrementPre*`, `IncrementPost*`, `DecrementPre*`, `DecrementPost*` | Differential (partly-assumed); denied writes are silent skips (resolved 2026-12-27, see Evidence Review) | `Set*` returns assigned value; `*Pre*` returns old; `*Post*` returns new. |
-| Memory copy (1) | `Copy` | Differential (partly-assumed) | Overlap-safe snapshot copy tested in both forward and backward directions. |
+| Scalar arithmetic (18) | `Add`, `Subtract`, `Multiply`, `Divide`, `Mod`, `Rem`, `Power`, `Negate`, `Abs`, `Min`, `Max`, `Clamp`, `Lerp`, `LerpClamped`, `Unlerp`, `UnlerpClamped`, `Remap`, `RemapClamped` | Differential (partly-assumed); `Min`, `Max`, `Clamp`, `Lerp`, `Mod`, `Rem`, `Round` and others are not independent | `Min`/`Max` ignore a NaN operand and return the second operand on a tie (including signed zeros). `Clamp` applies the upper then the lower bound (NaN `x` gives `hi`; inverted bounds give `lo`). Clamped ratios map NaN to 1. `RemapClamped` clamps the result to the ordered output bounds. `Power` returns NaN for a NaN operand or `Power(-1, ±Inf)` and never returns `-0` for a zero result. |
+| Comparisons & logic (9) | `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr`, `Not`, `And`, `Or` | Mixed: `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr` are independent; `Not`, `And`, `Or` are partly-assumed | `And` yields the deciding or last operand's own value; `Or` yields the first non-zero operand, else the last. NaN is true. |
+| Math (19) | `Floor`, `Ceil`, `Round`, `Trunc`, `Frac`, `Sign`, `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Arctan2`, `Sinh`, `Cosh`, `Tanh`, `Log`, `Radian`, `Degree` | Differential (partly-assumed) | `Round` rounds halves to even. `Radian` and `Degree` multiply by binary32 constants. Transcendental results are binary64 host results rounded to binary32; agreement of the math libraries is unverified. |
+| Control flow (11) | `Execute`, `Execute0`, `If`, `While`, `DoWhile`, `Block`, `Break`, `Switch`, `SwitchWithDefault`, `SwitchInteger`, `SwitchIntegerWithDefault` | Differential (partly-assumed) | `While`/`DoWhile` yield the zero condition value and are not `Break` levels. `Break` truncates its count; a count below 1 or above the open `Block` depth is ignored and yields the value. |
+| Memory direct/shifted/pointed | `Get`, `Set`, `GetShifted`, `SetShifted`, `GetPointed`, `SetPointed`, `SetAdd*`, `SetSubtract*`, `SetMultiply*`, `SetDivide*`, `SetMod*`, `SetRem*`, `SetPower*`, `IncrementPre*`, `IncrementPost*`, `DecrementPre*`, `DecrementPost*` | Differential (partly-assumed); denied writes are silent skips (resolved 2026-12-27, see Evidence Review) | Block ids must match exactly; indices, offsets and strides truncate toward zero (NaN 0, `+Inf` int minimum) with 32-bit wrapping. An address that names nothing reads 0 and ignores writes. Every operand runs before memory is read. |
+| Memory copy (1) | `Copy` | Differential (partly-assumed) | Operands truncate; the destination range is clipped to writable slots and overlaps copy like a move. Source slots outside the block read 0 (unverified). |
 | Judgment (2) | `Judge`, `JudgeSimple` | Verified (independent, compatibility research) | Returns `1.0` (Perfect), `2.0` (Great), `3.0` (Good), `0.0` (Miss). Windows are inclusive; see the matrix for evidence and limits. |
-| Easing (36) | `Ease{In,Out,InOut,OutIn}{Sine,Quad,Cubic,Quart,Quint,Expo,Circ,Back,Elastic}` | Differential (partly-assumed); no official numeric check | Tested at `0.0`, `0.25`, `0.5`, `0.75`, `1.0`. |
-| Stack (14; pointer setter return values are unresolved, see Known Limitations) | `StackInit`, `StackEnter`, `StackLeave`, `StackGrow`, `StackPush`, `StackPop`, `StackGet`, `StackSet`, `StackGetFrame`, `StackSetFrame`, `StackGetPointer`, `StackSetPointer`, `StackGetFramePointer`, `StackSetFramePointer` | Differential (partly-assumed); layout v1.1.4-derived | Block `10000` downward-growing layout (`fp=4094`, `sp=4095`, base `4093`). |
+| Easing (36) | `Ease{In,Out,InOut,OutIn}{Sine,Quad,Cubic,Quart,Quint,Expo,Circ,Back,Elastic}` | Compatibility research; libm agreement unverified | Inputs clamp to [0, 1] (NaN 1); curves are evaluated in binary32. `InOutBack` has no 1.525 factor and `InOutElastic` uses the 10.75 phase. |
+| Stack (14; pointer setter return values are unresolved, see Known Limitations) | `StackInit`, `StackEnter`, `StackLeave`, `StackGrow`, `StackPush`, `StackPop`, `StackGet`, `StackSet`, `StackGetFrame`, `StackSetFrame`, `StackGetPointer`, `StackSetPointer`, `StackGetFramePointer`, `StackSetFramePointer` | Differential (partly-assumed); layout v1.1.4-derived | Pointers and offsets truncate like indices; an address outside the 4096 slots reads 0 and ignores writes. Logical indices -1 and -2 reach the pointer slots. |
 | Watch no-ops (2) | `StreamSet`, `ExportValue` | Differential (partly-assumed) | Evaluate all operands for side effects and return `0.0` (1.1.5 compatibility research). |
 | Debug & queries (5) | `DebugLog`, `DebugPause`, `HasSkinSprite`, `HasEffectClip`, `HasParticleEffect` | Differential (partly-assumed) | Recorded in `RefEffect`; default `WatchVm` has empty resource sets. |
-| External effects (4) | `Draw`, `Play`, `PlayScheduled`, `Spawn` | Documented | Deterministic `RefEffect` recording in `RefVm`; differential check requires public `WatchVm` context hooks. |
+| External effects (4) | `Draw`, `Play`, `PlayScheduled`, `Spawn` | Documented | An immediate `Play` does nothing in Watch. A request the stage may not make (render, audio, particle, spawn, life) is dropped after its operands run. |
 | Enforced block permissions & checkpoints | `RefStage` write table + `checkpoint()`/`restore()` | Documented | Tested in `ref_vm_enforced_memory_policy_and_checkpoint_restore`; public `WatchVm` does not expose lifecycle-stage setter directly. |
 | Random (2) | `Random`, `RandomInteger` | Documented (partly-assumed) | `tests/reference_vm/random.rs`. The official Random page says inclusive, but the 1.1.5 construction is half-open (see Known Limitations); the 1.1.5 mantissa and multiply-high mappings are established from compatibility research; the seed is not established. Sequences are not compared. |
 | Time/beat (8) | `BeatToTime`, `BeatToStartingTime`, `BeatToBPM`, `BeatToStartingBeat`, `TimeToScaledTime`, `TimeToStartingScaledTime`, `TimeToStartingTime`, `TimeToTimeScale` | Documented (partly-assumed) | `tests/reference_vm/time_beat.rs`. Not-found defaults follow the 1.1.5 static return paths. Time anchor and change boundary are assumptions. |
 | Streams (4) and JumpLoop | `StreamHas`, `StreamGetValue`, `StreamGetPreviousKey`, `StreamGetNextKey`, `JumpLoop` | Documented (partly-assumed) | `tests/reference_vm/streams_loops.rs`. Stream tables are host-injected. Fractional or non-finite `JumpLoop` selectors return 0; this convention is shared with production, so the row is classed partly-assumed under the matrix legend. |
-| Loop audio and particle effects (7) | `PlayLooped`, `PlayLoopedScheduled`, `StopLooped`, `StopLoopedScheduled`, `SpawnParticleEffect`, `MoveParticleEffect`, `DestroyParticleEffect` | Documented (partly-assumed) | `tests/reference_vm/effects.rs`. Instance identifiers start at 1 (assumption; official origin unspecified). |
-| Draw (1, optional z2-z4) | `Draw` | Documented (partly-assumed) | Accepts 11 operands, or 14 with z2-z4. Counts 12 and 13 fail closed. Absent z2-z4 reuse z1 (production policy). |
-| Curved draws (6) | `DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT` | Documented (partly-assumed) | `tests/reference_vm/curved_and_scheduled.rs`. Operand order and arity from the official pages (accessed 2026-12-27). Accepted counts: 14 or 17 (`B`, `L`, `R`, `T`), 16 or 19 (`BT`, `LR`). Operands are recorded; the curve geometry is not evaluated (see Known Limitations). |
-| Scheduled life (1) | `AddLifeScheduled` | Documented (partly-assumed) | `tests/reference_vm/curved_and_scheduled.rs`. Arguments `value, time`, returns `0`, callable only in `preprocess`. Accepted only in the `Preprocess` stage; other stages, and a context with no stage, fail closed (assumption for the no-stage case). The meaning of `time` is unresolved. |
+| Loop audio and particle effects (7) | `PlayLooped`, `PlayLoopedScheduled`, `StopLooped`, `StopLoopedScheduled`, `SpawnParticleEffect`, `MoveParticleEffect`, `DestroyParticleEffect` | Documented (partly-assumed) | `PlayLooped`/`StopLooped` do nothing. A scheduled loop or particle of a loaded resource yields 1 plus a random fraction from the `Random` state; otherwise 0. |
+| Draw (1, optional z2-z4) | `Draw` | Documented (partly-assumed) | At least 11 operands; missing z2-z4 are 0 and operands after the 14th never run. |
+| Curved draws (6) | `DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT` | Documented (partly-assumed) | `tests/reference_vm/curved_and_scheduled.rs`. Operands beyond the required minimum are padded with 0 or ignored, as for `Draw`. Geometry is not evaluated. |
+| Scheduled life (1) | `AddLifeScheduled` | Documented (partly-assumed) | `tests/reference_vm/curved_and_scheduled.rs`. The value truncates to an integer. Stages other than `preprocess` drop the request; with no stage it fails closed (assumption). |
 | **Still pending** | `BeatToStartingScaledTime`, `BeatToTimeScale` | Pending | Not on the official wiki (HTTP 404 on 2026-12-27). They are project extras, so removing them needs owner approval. |
 | **Not applicable to Watch** | `Paint`, `Print` | Not applicable | Not Watch operations, so they are not in the matrix inventory. `Paint` (<https://wiki.sonolus.com/engine-specs/functions/paint>, accessed 2026-12-27) is "only available in tutorial". `Print` (<https://wiki.sonolus.com/engine-specs/functions/print>, accessed 2026-12-27) is "only available in preview". No Watch arm is added, and no behaviour is faked. |
 
@@ -102,7 +102,7 @@ Status legend:
 | `differential_*` | `RefVm` vs public `renderer::runtime::WatchVm::execute` (return bits + final memory) |
 | `differential_randomized_seeded_graphs` | `RefVm` vs `WatchVm` across 5 fixed seeds × 50 generated depth-3 graphs |
 | `findings_testing_vm_expectations_hold` | `RefVm` vs independent expectations for the Phase 1 and 2 finding cases (`tests/reference_vm/findings_dispositions.rs`) |
-| `differential_findings_interpreter_agrees_or_is_known` | `WatchVm` vs the same expectations. Mismatches must be listed in `KNOWN_INTERPRETER_DISCREPANCIES`, which fails on new or stale entries. The list is empty. |
+| `differential_findings_interpreter_agrees_or_is_known` | `WatchVm` vs the same expectations. Mismatches must be listed in `KNOWN_INTERPRETER_DISCREPANCIES`, which fails on new or stale entries. |
 
 ## Numerical Semantics
 
@@ -115,8 +115,8 @@ Status legend:
 - `Set*` returns the newly assigned value.
 - `IncrementPre*` / `DecrementPre*` return the old value; `*Post*` return the
   new value.
-- `And` short-circuits on `== 0.0` (returning `0.0`), else returns the last
-  operand. `Or` short-circuits on `!= 0.0` (returning that operand), else `0.0`.
+- `And` stops at the first zero operand and yields it, else yields the last
+  operand. `Or` yields the first non-zero operand, else the last operand.
 - Comparisons treat `NaN` via IEEE-754 ordering rules; differential assertions
   treat any two `NaN`s as equivalent and compare finite/infinite/zero values by
   exact `f64::to_bits`.
@@ -145,7 +145,8 @@ Resolved on evidence, with the sources in the matrix:
   gives `i32::MIN` rather than saturating to `INT32_MAX`. RefVm returns `i32::MIN`
   for `+Inf`, saturates `-Inf`, and converts NaN to 0. Updated 2026-12-27 from
   compatibility research.
-- **`Draw` arity:** 1.1.5 `Draw` takes 11 or 14 operands. RefVm accepts 11 or 14. Counts 12 and 13 are rejected.
+- **`Draw` arity:** RefVm accepts 11 or more operands, evaluates at most 14 and pads missing
+  depths with 0.
 - **`Random` mapping and seed:** 1.1.5 `Random` maps state to `[0,1)`
   through the float mantissa construction, not `x / 2^32`. The seed comes from
   the engine random source during state initialisation, so the old fixed
@@ -197,33 +198,18 @@ contending with another build's target directory, pass
   decision (2026-12-28) RefVm skips writes to 1001, 2002, 3000, 4003 and 4103 when
   no stage is set, as the interpreter does. Whether an official callback can run
   with no stage is not established.
-- **Watch block permissions (documentation-supported, not independently verified):** all
-  29 documented blocks follow the official write table (accessed 2026-12-27) in every
-  stage; `tests/reference_vm/block_write_permissions.rs` holds the literal table. Changes
-  made on 2026-12-27: 1006 and 4106 became preprocess-only, and 4004 became writable at
-  every stage except `updateSpawn`.
-  Production (2026-12-27, Phase 2): 1006 and 4106 are now preprocess-only in
-  `src/watch_block_policy.rs`, and the Runtime UI Configuration block is written at 1006 (it was
-  written at 1007, which the official wiki does not use; the real engines read 1006). Production
-  also follows the 2026-12-28 owner decision for 4004 (see below).
-  **Owner decision (2026-12-28): Entity Input (4004) follows the wiki** (writable at every stage
-  except `updateSpawn`), as the Testing VM does. Production now matches: `src/watch_block_policy.rs`
-  allows 4004 at every stage except `updateSpawn` (commit `be3388e3` on `dev`). FIX-19 is resolved.
-- **Entity Input (4004) writes, official sources disagree:** the wiki overview and block
-  page allow seven stages. Sonolus's compiler (`sonolus.js-compiler`, commit "Support
-  Sonolus 1.1.5") declares it writable at `preprocess` only. The application's behaviour
-  is not established. RefVm follows the documentation, by the owner's decision of 2026-12-28.
-  The real engines in TestingSuite write 4004 only during preprocess; that observation does not
-  settle the question, so the matrix row stays `partly-assumed`.
-- **Reads of blocks 4000-4006 at `updateSpawn` (open conflict):** the overview read table
-  denies them; each block's own page allows them. Under an enforced stage, RefVm rejects
-  such a read as unresolved. All other documented block and stage reads are allowed.
+- **Watch block permissions:** RefVm follows Sonolus 1.1.5 (compatibility research);
+  `tests/reference_vm/block_write_permissions.rs` holds the literal table. Where 1.1.5
+  differs from the official pages the application is followed: 4004 is writable at
+  `preprocess` only (this replaces the owner decision of 2026-12-28 to follow the wiki;
+  production still follows that decision), 4104 and 1007 are not Watch blocks, and reads of
+  4000-4006 at `updateSpawn` yield 0. The write rows of `spawnTime` and `despawnTime` follow
+  the pages and are not verified.
 - **Scope of enforcement:** permissions apply only when a lifecycle stage is set. RefVm
   covers Watch; other Sonolus modes are outside this project's scope.
-- **Unofficial IDs in RefVm (open):** RefVm 1007 and 4104 appear in neither the official
-  block pages nor the compiler. Their preprocess-only entries are unverified and unchanged.
-- **Phase 2 production findings (`src/watch_block_policy.rs`):** 1006 and 4106 are preprocess-only;
-  4004 follows the wiki (every stage except `updateSpawn`), matching the Testing VM (FIX-19, resolved).
+- **Not established:** arity of fixed-arity operations beyond those listed (RefVm rejects),
+  math library agreement, the `Random` state source, `Copy` source slots outside a block,
+  data-dependent block sizes, and the `Or`, `Switch`, `Copy` and shifted-form special cases.
 - **Stack setter return values:** `StackSet` and `StackSetFrame` return the assigned value
   (official pages, accessed 2026-12-27). RefVm does this, and so does the native interpreter
   (`src/runtime.rs`, re-checked 2026-12-28; the earlier "returns 0" finding is resolved for the
@@ -231,19 +217,9 @@ contending with another build's target directory, pass
   **Open:** the pages for `StackSetPointer` and `StackSetFramePointer` say they return the pointer,
   while compatibility research records that they push nothing. RefVm and the interpreter both return
   `0` for these two; no test asserts either value.
-- **Second official source disagreements (compiler constant folding, `sonolus.js-compiler` 1.1.5 support
-  commit `cecea6d2f0`; not changed, wiki silent unless stated):** `Round` (compiler `Math.round` breaks ties
-  toward +Inf; RefVm rounds ties away from zero, so `Round(-2.5)` is -2 in the compiler and -3 in RefVm);
-  `Sign(NaN)` (compiler NaN; RefVm 0); `Min`/`Max` with NaN (compiler propagates NaN; RefVm ignores it, as
-  Rust `f64::min`/`max` do); `Not(NaN)` (compiler 1; RefVm and the literal wiki text, "1 if value is 0", give 0);
-  `Clamp` with `a > b` and `x > b` (compiler `Math.max(a, Math.min(b, x))` gives `a`; RefVm gives `b`).
-  Re-checked 2026-12-28: the wiki Clamp page gives `a` if `x < a`, `b` if `x > b`, `x` otherwise, and
-  states no precedence when `a > b`. Read literally, `x >= a > b` with `x > b` gives `b`, which is what
-  RefVm returns, but the compiler gives `a`. The two official sources conflict and the application
-  behaviour is not established, so RefVm is unchanged and the row stays `partly-assumed`.
-  `Arctan2` is supported by the compiler's `Math.atan2(y, x)`, so the literal wiki wording "Arctan of y / x"
-  is the only text that differs from RefVm's `atan2(y, x)`. `Lerp` uses a different formula in the compiler
-  (`x*(1-s)+y*s`) from RefVm (`a+(b-a)*t`); the two agree in real arithmetic, and the difference is f32 rounding only.
+- **Compiler constant folding disagreements (`sonolus.js-compiler`):** where its folding of
+  `Round`, `Sign`, `Min`/`Max`, `Not` or `Clamp` differs from 1.1.5, RefVm follows the
+  application. `Lerp` uses another formula there (`x*(1-s)+y*s`).
 - **Literal tests for documented rules (2026-12-27):** `tests/reference_vm/documented_operations.rs` asserts the
   documented-and-matching shifted and pointed memory variants, `SetAdd`, `Execute`, `Execute0`, `Block`/`Break`,
   `And`/`Or`/`Not`, `Trunc`/`Ceil`/`Floor`, `Clamp`, `Lerp`/`LerpClamped`, `Remap`/`RemapClamped`, the variadic folds,
@@ -253,15 +229,8 @@ contending with another build's target directory, pass
   interval is inclusive of `max`. The 1.1.5 construction gives `[min, max)` except through f32 rounding, and
   RefVm follows the application construction, as the evidence hierarchy requires. This is recorded as a
   documented-vs-application discrepancy. `RandomInteger` is half-open in both the page and RefVm.
-- `Round` tie-breaking matches Rust's `f64::round` (Sonolus documents nearest
-  integer without specifying tie-breaking).
-- **Denied writes (resolved 2026-12-27):** a write the writable-range table denies is
-  a silent skip that still returns the assigned value. RefVm now skips silently;
-  production already did. Only Temporary Memory overflow is still an error.
-  Correction note (2026-12-27): compatibility research supports skipping a write
-  outside the writable range. It does not establish the denied-block table or the
-  behaviour without a lifecycle stage, and agreement with production is not
-  evidence for either. `Set` entries remain `partly-assumed`.
+- **Denied and out-of-range writes** are silent skips that still yield the value, including
+  past the end of Temporary Memory.
 - **`RandomInteger` mask (2026-12-27):** compatibility research records
   conflicted on a `0x7FFFFFFF` mask after the shift. RefVm applies none,
   following the closer check. Agreement with production is a consistency
@@ -275,7 +244,7 @@ contending with another build's target directory, pass
   and was removed. The 1.1.5 `Random` helper was not shown to contain a bounds check.
 - **Random sequences:** not compared with any oracle. The 1.1.5 seed comes from
   the engine random source, so no fixed reference sequence is established.
-- **Draw optional depths:** absent z2-z4 reuse z1. The official page does not state this.
+- **Draw optional depths:** absent z2-z4 are 0 (compatibility research).
 - **Stack layout:** v1.1.4-derived (see Architecture).
 - **`Sign` and `Frac` (resolved 2026-12-27, production correctness):** 1.1.5 compatibility research gives
   `Sign` = (x>0) - (x<0), so zero and NaN give 0, and `Frac` = x - floor(x).
@@ -411,4 +380,12 @@ versions and regression coverage.
 
 | Date | Instruction | Versions | Change and justification | Regression coverage |
 | --- | --- | --- | --- | --- |
-| (none) | | | | |
+| 2027-01-01 | `And`, `Or`, `While`, `DoWhile`, `Break` | 1.1.5 | Owner-authorized. Compatibility research: result values and ignored `Break` counts. | `control_flow_compat.rs` |
+| 2027-01-01 | Memory `Get`/`Set`/compound/increment/`Copy`, block 4004 write access | 1.1.5 | Owner-authorized. Compatibility research: address conversion, silent out-of-range access, operand order. Entity Input (4004) is writable at `preprocess` only, replacing the 2026-12-28 decision to follow the official pages. | `memory_compat.rs`, `block_write_permissions.rs` |
+| 2027-01-01 | Stack operations | 1.1.5 | Owner-authorized. Compatibility research: conversion and out-of-range access. | `memory_compat.rs` |
+| 2027-01-01 | `Power`, `Min`, `Max`, `Clamp`, clamped ratios, `RemapClamped`, `Round`, `Radian`, `Degree`, all easing | 1.1.5 | Owner-authorized. Compatibility research: edge values and binary32 evaluation. | `numeric_compat.rs`, `easing_interior.rs` |
+| 2027-01-01 | `Draw`, curved draws, `Play`, looped audio, particle spawn, scheduled life, stage-gated requests | 1.1.5 | Owner-authorized. Compatibility research: operand handling, no-ops, instance ids. | `effects.rs`, `curved_and_scheduled.rs`, `control_flow_compat.rs` |
+
+The production backends do not yet conform to every change above. The
+`differential_*` comparisons that fail, and the recorded known discrepancies in
+`findings_dispositions.rs` and `backend_runs.rs`, mark the remaining work.

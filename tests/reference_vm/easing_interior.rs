@@ -13,7 +13,11 @@
 //! - Endpoints and the InOut midpoint are covered in `findings_dispositions.rs`.
 //! - NaN, infinity and out-of-range inputs are not asserted (unconfirmed).
 //!
-//! The literals are the closed-form values. The Testing VM returns every easing
+//! Sonolus 1.1.5 evaluates the curves in binary32 (compatibility research), so the Sine
+//! In/Out and Circ In/InOut entries that differ from the binary64 closed form by a few
+//! binary32 steps hold the binary32 result.
+//!
+//! The other literals are the closed-form values. The Testing VM returns every easing
 //! result at single precision (its established f32 boundary), so each literal is
 //! rounded to f32 and must then match exactly.
 
@@ -24,9 +28,9 @@ const INTERIOR: &[(&str, &str, f64, f64)] = &[
     // Sine. In: 1 - cos(x*pi/2). Out: sin(x*pi/2).
     // InOut: (1 - cos(pi*x)) / 2. At x = 0.25: cos(pi/8), sin(pi/8), 1 - cos(pi/4).
     // At x = 0.75: cos(3pi/8), sin(3pi/8), 1 - cos(3pi/4).
-    ("Sine", "In", 0.25, 0.07612046748871326),
-    ("Sine", "In", 0.75, 0.6173165676349102),
-    ("Sine", "Out", 0.25, 0.3826834323650898),
+    ("Sine", "In", 0.25, 0.07612049579620361),
+    ("Sine", "In", 0.75, 0.6173166036605835),
+    ("Sine", "Out", 0.25, 0.3826834559440613),
     ("Sine", "Out", 0.75, 0.9238795325112867),
     ("Sine", "InOut", 0.25, 0.1464466094067262),
     ("Sine", "InOut", 0.75, 0.8535533905932737),
@@ -84,11 +88,11 @@ const INTERIOR: &[(&str, &str, f64, f64)] = &[
     // InOut: x < 0.5 -> (1 - sqrt(1 - 4x^2)) / 2; x >= 0.5 -> (sqrt(1 - (2-2x)^2) + 1) / 2.
     // x = 0.25: In 1 - sqrt(15/16); Out sqrt(7/16); InOut (1 - sqrt(3/4)) / 2.
     // x = 0.75: In 1 - sqrt(7/16); Out sqrt(15/16); InOut (sqrt(3/4) + 1) / 2.
-    ("Circ", "In", 0.25, 0.031754163448145745),
-    ("Circ", "In", 0.75, 0.3385621722338523),
+    ("Circ", "In", 0.25, 0.0317541360855102),
+    ("Circ", "In", 0.75, 0.3385621905326843),
     ("Circ", "Out", 0.25, 0.6614378277661477),
     ("Circ", "Out", 0.75, 0.9682458365518543),
-    ("Circ", "InOut", 0.25, 0.0669872981077807),
+    ("Circ", "InOut", 0.25, 0.0669873058795929),
     ("Circ", "InOut", 0.75, 0.9330127018922193),
 ];
 

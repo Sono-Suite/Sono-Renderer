@@ -16,6 +16,15 @@ pub(crate) enum RefStage {
     Terminate,
 }
 
+/// Host requests that only some callbacks may make.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HostGate {
+    Spawn,
+    Render,
+    Audio,
+    Particle,
+}
+
 /// Blocks that no callback may write.
 fn never_writable(block: i64) -> bool {
     matches!(block, 1001 | 2002 | 3000 | 4003 | 4103)
@@ -25,32 +34,68 @@ pub(crate) fn ref_block_write_allowed(block: i64, stage: RefStage) -> Option<boo
     use RefStage::*;
     match block {
         1001 | 2002 | 3000 | 4003 | 4103 => Some(false),
-        // Official Watch block pages; literal table and provenance in
-        // tests/reference_vm/block_write_permissions.rs.
+        // Literal table and provenance in tests/reference_vm/block_write_permissions.rs.
         1000
         | 1005
         | 1006
-        | 1007
         | 2001
         | 2003..=2005
         | 4001
-        | 4005..=4006
+        | 4004..=4006
         | 4101
-        | 4104..=4106
+        | 4105..=4106
         | 5000..=5001 => Some(stage == Preprocess),
         1002..=1004 | 2000 | 4002 | 4102 => Some(matches!(stage, Preprocess | UpdateSequential)),
-        4000 | 4004 => Some(stage != UpdateSpawn),
+        4000 => Some(stage != UpdateSpawn),
         10000 => Some(true),
         _ => None,
     }
 }
 
-/// Read cells on which the official Watch pages disagree: the overview read table denies
-/// these entity blocks at `updateSpawn`, while each block's own page allows the read. Every
-/// other documented block and stage is readable according to both.
-pub(crate) fn ref_block_read_unresolved(block: i64, stage: RefStage) -> bool {
-    stage == RefStage::UpdateSpawn && matches!(block, 4000..=4006)
+/// The block a Watch memory instruction addresses. The id must equal a Watch block id
+/// exactly; every other value (fractions, NaN, infinities, unknown ids) addresses nothing.
+pub(crate) fn map_block(value: f64) -> Option<i64> {
+    const BLOCKS: [i64; 29] = [
+        1000, 1001, 1002, 1003, 1004, 1005, 1006, 2000, 2001, 2002, 2003, 2004, 2005, 3000, 4000,
+        4001, 4002, 4003, 4004, 4005, 4006, 4101, 4102, 4103, 4105, 4106, 5000, 5001, 10000,
+    ];
+    BLOCKS.into_iter().find(|block| value == *block as f64)
 }
+
+/// Index, offset, stride and length operands: truncated toward zero and saturated to
+/// 32 bits, NaN is 0, and positive infinity is the minimum integer (as negative infinity).
+pub(crate) fn to_index(value: f64) -> i32 {
+    if value == f64::INFINITY {
+        i32::MIN
+    } else {
+        value as i32
+    }
+}
+
+/// Slot count of the blocks whose size does not depend on level or engine data. The other
+/// blocks are not bounded by the Testing VM.
+fn fixed_block_len(block: i64) -> Option<usize> {
+    match block {
+        TEMP_BLOCK => Some(TEMP_SLOTS),
+        4003 | 4004 => Some(3),
+        4005 => Some(1),
+        4006 => Some(4),
+        _ => None,
+    }
+}
+
+/// The cell named by a mapped block and an index, if the block has such a slot.
+fn cell(block: Option<i64>, index: i32) -> Option<(i64, usize)> {
+    let block = block?;
+    let slot = usize::try_from(index).ok()?;
+    if fixed_block_len(block).is_some_and(|len| slot >= len) {
+        return None;
+    }
+    Some((block, slot))
+}
+
+/// Longest `Copy` the Testing VM executes into a block with no fixed size.
+const MAX_COPY: i64 = 1 << 16;
 
 /// Recorded observable side effects produced during `RefVm` execution.
 #[derive(Debug, Clone, PartialEq)]
@@ -91,7 +136,7 @@ pub(crate) enum RefEffect {
         data: Vec<f64>,
     },
     LoopedPlay {
-        instance_id: i64,
+        instance_id: f64,
         clip_id: f64,
         start_time: Option<f64>,
     },
@@ -100,7 +145,7 @@ pub(crate) enum RefEffect {
         end_time: Option<f64>,
     },
     ParticleSpawn {
-        instance_id: i64,
+        instance_id: f64,
         effect_id: f64,
         corners: [[f64; 2]; 4],
         duration: f64,
@@ -148,8 +193,6 @@ pub(crate) struct RefVm<'a> {
     pub(crate) timescale_changes: Vec<(f64, f64)>,
     /// Host-provided stream tables: id -> sorted (key, value) pairs.
     pub(crate) host_streams: BTreeMap<i64, Vec<(f64, f64)>>,
-    pub(crate) next_loop_instance: i64,
-    pub(crate) next_particle_instance: i64,
 }
 
 impl<'a> RefVm<'a> {
@@ -172,8 +215,6 @@ impl<'a> RefVm<'a> {
             bpm_changes: Vec::new(),
             timescale_changes: Vec::new(),
             host_streams: BTreeMap::new(),
-            next_loop_instance: effects::ASSUMED_FIRST_INSTANCE_ID,
-            next_particle_instance: effects::ASSUMED_FIRST_INSTANCE_ID,
         }
     }
 
@@ -200,21 +241,39 @@ impl<'a> RefVm<'a> {
         self.memory = snapshot;
     }
 
-    /// `Ok(false)` when the Sonolus v1.1.5 write-access table denies the write. `Err` is
-    /// reserved for Temporary Memory slots outside RefVm's capacity.
-    pub(crate) fn write_permitted(&self, block: i64, slot: usize) -> Result<bool, String> {
-        if block == TEMP_BLOCK && slot >= TEMP_SLOTS {
-            return Err(format!(
-                "Temporary Memory slot {slot} out of bounds (capacity {TEMP_SLOTS})"
-            ));
+    /// A request the current stage may not make is dropped without an error; its operands
+    /// still run. Everything is accepted when no stage is set.
+    pub(crate) fn host_accepts(&self, gate: HostGate) -> bool {
+        use RefStage::*;
+        let Some(stage) = self.lifecycle_stage else {
+            return true;
+        };
+        let frame = matches!(
+            stage,
+            Initialize | UpdateSequential | UpdateParallel | Terminate
+        );
+        match gate {
+            HostGate::Spawn => stage == Preprocess,
+            HostGate::Render | HostGate::Particle => frame,
+            HostGate::Audio => frame || stage == Preprocess,
         }
-        let denied = match self.lifecycle_stage {
-            Some(stage) => ref_block_write_allowed(block, stage) == Some(false),
+    }
+
+    /// Records `effect` if the current stage may make the request.
+    pub(crate) fn request(&mut self, gate: HostGate, effect: RefEffect) {
+        if self.host_accepts(gate) {
+            self.effects.push(effect);
+        }
+    }
+
+    /// Whether the current stage may write `block`.
+    pub(crate) fn write_permitted(&self, block: i64) -> bool {
+        match self.lifecycle_stage {
+            Some(stage) => ref_block_write_allowed(block, stage) != Some(false),
             // OWNER DECISION (2026-12-28), matching the renderer: the blocks that
             // no callback may write stay read-only when no stage is set.
-            None => never_writable(block),
-        };
-        Ok(!denied)
+            None => !never_writable(block),
+        }
     }
 
     pub(crate) fn set_mem(&mut self, block: i64, slot: usize, value: f64) {
@@ -229,87 +288,53 @@ impl<'a> RefVm<'a> {
         });
     }
 
-    /// Sonolus v1.1.5 `Set` silently skips a write to a
-    /// block whose writable range does not admit it (for example a denied block, which has
-    /// range 0). The instruction still yields its assigned value; no error is raised.
-    pub(crate) fn set_mem_checked(
-        &mut self,
-        block: i64,
-        slot: usize,
-        value: f64,
-    ) -> Result<(), String> {
-        if self.write_permitted(block, slot)? {
-            self.set_mem(block, slot, value);
+    /// A write to a block the stage may not write, or to a slot the block does not have,
+    /// is skipped without an error. The instruction still yields its value.
+    pub(crate) fn write_mem(&mut self, address: Option<(i64, usize)>, value: f64) {
+        if let Some((block, slot)) = address {
+            let in_block = fixed_block_len(block).is_none_or(|len| slot < len);
+            if in_block && self.write_permitted(block) {
+                self.set_mem(block, slot, value);
+            }
         }
-        Ok(())
     }
 
-    /// Write by a memory instruction. With no lifecycle stage only the never
-    /// writable blocks are refused; other writes are stored unchecked.
-    fn set_mem_from_instruction(
-        &mut self,
-        block: i64,
-        slot: usize,
-        value: f64,
-    ) -> Result<(), String> {
-        if self.lifecycle_stage.is_none() && !never_writable(block) {
-            self.set_mem(block, slot, value);
-            return Ok(());
-        }
-        self.set_mem_checked(block, slot, value)
+    /// The Temporary Memory slot `offset` above the logical index `base`: the stack grows
+    /// downward from below the two pointer slots, with 32-bit wrapping. Logical indices -1
+    /// and -2 reach the pointer slots; an index outside the block names nothing.
+    pub(crate) fn stack_slot(base: i32, offset: i32) -> Option<usize> {
+        let top = STACK_DATA_END_SLOT as i32 - TEMP_SLOTS as i32;
+        let from_end = top.wrapping_sub(base).wrapping_sub(offset);
+        (-(TEMP_SLOTS as i32)..0)
+            .contains(&from_end)
+            .then(|| (TEMP_SLOTS as i32 + from_end) as usize)
     }
 
-    pub(crate) fn stack_slot(&self, logical_index: i64) -> Result<usize, String> {
-        if logical_index < 0 {
-            return Err(format!("stack index {logical_index} must be non-negative"));
-        }
-        let idx = usize::try_from(logical_index)
-            .map_err(|_| format!("stack index {logical_index} overflows usize"))?;
-        if idx > STACK_DATA_END_SLOT {
-            return Err(format!(
-                "stack index {logical_index} overflows stack region"
-            ));
-        }
-        Ok(STACK_DATA_END_SLOT - idx)
+    pub(crate) fn stack_read_raw(&mut self, base: i32, offset: f64) -> f64 {
+        let address = Self::stack_slot(base, to_index(offset)).map(|slot| (TEMP_BLOCK, slot));
+        self.read_mem(address)
     }
 
-    pub(crate) fn stack_read_raw(&mut self, logical_base: i64, offset: f64) -> Result<f64, String> {
-        let off = to_i64(offset)?;
-        let logical = logical_base
-            .checked_add(off)
-            .ok_or_else(|| "stack address overflow".to_owned())?;
-        let slot = self.stack_slot(logical)?;
-        Ok(self.get_mem(TEMP_BLOCK, slot))
+    pub(crate) fn stack_write_raw(&mut self, base: i32, offset: f64, value: f64) {
+        let address = Self::stack_slot(base, to_index(offset)).map(|slot| (TEMP_BLOCK, slot));
+        self.write_mem(address, value);
     }
 
-    pub(crate) fn stack_write_raw(
-        &mut self,
-        logical_base: i64,
-        offset: f64,
-        value: f64,
-    ) -> Result<(), String> {
-        let off = to_i64(offset)?;
-        let logical = logical_base
-            .checked_add(off)
-            .ok_or_else(|| "stack address overflow".to_owned())?;
-        let slot = self.stack_slot(logical)?;
-        self.set_mem_checked(TEMP_BLOCK, slot, value)
+    /// Pointers are stored as Single values and read back like any index operand.
+    pub(crate) fn stack_pointer(&mut self) -> i32 {
+        to_index(self.get_mem(TEMP_BLOCK, STACK_SP_SLOT))
     }
 
-    pub(crate) fn stack_pointer(&mut self) -> i64 {
-        self.get_mem(TEMP_BLOCK, STACK_SP_SLOT) as i64
+    pub(crate) fn stack_frame_pointer(&mut self) -> i32 {
+        to_index(self.get_mem(TEMP_BLOCK, STACK_FP_SLOT))
     }
 
-    pub(crate) fn stack_frame_pointer(&mut self) -> i64 {
-        self.get_mem(TEMP_BLOCK, STACK_FP_SLOT) as i64
+    pub(crate) fn set_stack_pointer(&mut self, ptr: i32) {
+        self.set_mem(TEMP_BLOCK, STACK_SP_SLOT, f64::from(ptr));
     }
 
-    pub(crate) fn set_stack_pointer(&mut self, ptr: i64) {
-        self.set_mem(TEMP_BLOCK, STACK_SP_SLOT, ptr as f64);
-    }
-
-    pub(crate) fn set_stack_frame_pointer(&mut self, fp: i64) {
-        self.set_mem(TEMP_BLOCK, STACK_FP_SLOT, fp as f64);
+    pub(crate) fn set_stack_frame_pointer(&mut self, fp: i32) {
+        self.set_mem(TEMP_BLOCK, STACK_FP_SLOT, f64::from(fp));
     }
 
     pub(crate) fn get_mem(&mut self, block: i64, slot: usize) -> f64 {
@@ -319,17 +344,14 @@ impl<'a> RefVm<'a> {
         value
     }
 
-    /// Instruction-level read. Under an enforced lifecycle stage, a read whose permission is
-    /// unresolved fails closed, so that no expectation can depend on either answer.
-    pub(crate) fn read_mem(&mut self, block: i64, slot: usize) -> Result<f64, String> {
-        if let Some(stage) = self.lifecycle_stage {
-            if ref_block_read_unresolved(block, stage) {
-                return Err(format!(
-                    "read permission for block {block} at {stage:?} is unresolved"
-                ));
-            }
+    /// Instruction-level read: an address that names nothing reads 0, and so do the entity
+    /// blocks at `updateSpawn`, which runs without an entity.
+    pub(crate) fn read_mem(&mut self, address: Option<(i64, usize)>) -> f64 {
+        match address {
+            Some((4000..=4006, _)) if self.lifecycle_stage == Some(RefStage::UpdateSpawn) => 0.0,
+            Some((block, slot)) => self.get_mem(block, slot),
+            None => 0.0,
         }
-        Ok(self.get_mem(block, slot))
     }
 
     pub(crate) fn execute(&mut self, entry: usize) -> Result<f64, String> {
@@ -403,29 +425,81 @@ impl<'a> RefVm<'a> {
         }
     }
 
+    /// The cell a pointed instruction addresses: slot `pointer` holds the block, the next
+    /// slot the base index, and `offset` is added to the base with 32-bit wrapping.
     pub(crate) fn resolve_pointed(
         &mut self,
         block_v: f64,
-        idx_v: f64,
-        offset: f64,
-    ) -> Result<(Option<(i64, usize)>, bool), String> {
-        let base_block = to_i64(block_v).ok();
-        let slot0 = to_usize(idx_v).ok();
-        let target_block_f = match (base_block, slot0) {
-            (Some(b), Some(s)) => self.read_mem(b, s)?,
-            _ => 0.0,
+        pointer_v: f64,
+        offset_v: f64,
+    ) -> Option<(i64, usize)> {
+        let block = map_block(block_v);
+        let pointer = to_index(pointer_v);
+        let target_block = self.read_mem(cell(block, pointer));
+        let base = self.read_mem(cell(block, pointer.wrapping_add(1)));
+        cell(
+            map_block(target_block),
+            to_index(base).wrapping_add(to_index(offset_v)),
+        )
+    }
+
+    /// Evaluates the leading address operands of a memory instruction. Every operand of the
+    /// instruction is evaluated before any memory is accessed, so the caller evaluates the
+    /// remaining operands before calling `address`.
+    fn address_operands(&mut self, index: usize, count: usize) -> Result<Vec<f64>, String> {
+        (0..count).map(|arg| self.eval_arg(index, arg)).collect()
+    }
+
+    /// The cell named by evaluated address operands: `[block, index]`,
+    /// `[block, x, y, stride]` or, when `pointed`, `[block, pointer, offset]`.
+    fn address(&mut self, operands: &[f64], pointed: bool) -> Option<(i64, usize)> {
+        match *operands {
+            [block, pointer, offset] if pointed => self.resolve_pointed(block, pointer, offset),
+            [block, x] => cell(map_block(block), to_index(x)),
+            [block, x, y, stride] => cell(
+                map_block(block),
+                to_index(x).wrapping_add(to_index(y).wrapping_mul(to_index(stride))),
+            ),
+            _ => None,
+        }
+    }
+
+    /// `Copy(source, sourceIndex, destination, destinationIndex, count)`: the destination
+    /// range is clipped to the writable slots, and overlapping ranges copy like a move.
+    /// Source slots the block does not have read 0 (unverified against the application).
+    fn copy_mem(&mut self, operands: &[f64]) -> Result<(), String> {
+        let source = map_block(operands[0]);
+        let destination = map_block(operands[2]);
+        let source_index = i64::from(to_index(operands[1]));
+        let destination_index = i64::from(to_index(operands[3]));
+        let count = i64::from(to_index(operands[4]));
+        let Some(block) = destination.filter(|block| self.write_permitted(*block)) else {
+            return Ok(());
         };
-        let slot1 = to_usize(idx_v + 1.0).ok();
-        let target_base_f = match (base_block, slot1) {
-            (Some(b), Some(s)) => self.read_mem(b, s)?,
-            _ => 0.0,
-        };
-        let target_block = to_i64(target_block_f).ok();
-        let target_index = to_usize(target_base_f + offset).ok();
-        Ok(match (target_block, target_index) {
-            (Some(b), Some(s)) => (Some((b, s)), true),
-            _ => (None, false),
-        })
+        let len = fixed_block_len(block).map_or(i64::MAX, |len| len as i64);
+        let start = destination_index.max(0);
+        let end = destination_index.saturating_add(count).min(len);
+        if end <= start {
+            return Ok(());
+        }
+        if end - start > MAX_COPY {
+            return Err(format!(
+                "Copy of {} slots exceeds the Testing VM limit",
+                end - start
+            ));
+        }
+        let delta = source_index - destination_index;
+        for step in 0..end - start {
+            let slot = if delta > 0 {
+                start + step
+            } else {
+                end - 1 - step
+            };
+            let from = i32::try_from(slot + delta).ok();
+            let value = self.read_mem(from.and_then(|from| cell(source, from)));
+            self.write_mem(Some((block, slot as usize)), value);
+        }
+        Ok(())
     }
 
     pub(crate) fn apply_compound_op(op: &str, old: f64, rhs: f64) -> Result<f64, String> {
@@ -437,7 +511,7 @@ impl<'a> RefVm<'a> {
             "SetDivide" | "SetDivideShifted" | "SetDividePointed" => old / rhs,
             "SetMod" | "SetModShifted" | "SetModPointed" => math_mod_f32(old, rhs),
             "SetRem" | "SetRemShifted" | "SetRemPointed" => old % rhs,
-            "SetPower" | "SetPowerShifted" | "SetPowerPointed" => old.powf(rhs),
+            "SetPower" | "SetPowerShifted" | "SetPowerPointed" => ref_pow(old, rhs),
             _ => return Err(format!("unsupported compound op {op}")),
         };
         Ok(f32_boundary(result))
@@ -473,7 +547,7 @@ impl<'a> RefVm<'a> {
             "Subtract" => fold_f32(&self.eval_all_args(index)?, |a, b| a - b)?,
             "Multiply" => fold_f32(&self.eval_all_args(index)?, |a, b| a * b)?,
             "Divide" => fold_f32(&self.eval_all_args(index)?, |a, b| a / b)?,
-            "Power" => fold_f32(&self.eval_all_args(index)?, |a, b| a.powf(b))?,
+            "Power" => fold_f32(&self.eval_all_args(index)?, ref_pow)?,
             "Mod" => {
                 let args = self.eval_all_args(index)?;
                 let (first, rest) = args
@@ -495,32 +569,25 @@ impl<'a> RefVm<'a> {
                 require_arity(func, count, 2)?;
                 let a = self.eval_arg(index, 0)?;
                 let b = self.eval_arg(index, 1)?;
-                a.min(b)
+                ref_min(a, b)
             }
             "Max" => {
                 require_arity(func, count, 2)?;
                 let a = self.eval_arg(index, 0)?;
                 let b = self.eval_arg(index, 1)?;
-                a.max(b)
+                ref_max(a, b)
             }
             "Clamp" => {
                 require_arity(func, count, 3)?;
                 let args = self.eval_all_args(index)?;
-                let (x, lo, hi) = (args[0], args[1], args[2]);
-                if x < lo {
-                    lo
-                } else if x > hi {
-                    hi
-                } else {
-                    x
-                }
+                ref_clamp(args[0], args[1], args[2])
             }
             "Lerp" | "LerpClamped" => {
                 require_arity(func, count, 3)?;
                 let args = self.eval_all_args(index)?;
                 let (a, b, t_raw) = (args[0], args[1], args[2]);
                 let t = if func == "LerpClamped" {
-                    t_raw.clamp(0.0, 1.0)
+                    clamp01(t_raw)
                 } else {
                     t_raw
                 };
@@ -532,7 +599,7 @@ impl<'a> RefVm<'a> {
                 let (min_v, max_v, val) = (args[0], args[1], args[2]);
                 let t = f32_boundary(f32_boundary(val - min_v) / f32_boundary(max_v - min_v));
                 if func == "UnlerpClamped" {
-                    t.clamp(0.0, 1.0)
+                    clamp01(t)
                 } else {
                     t
                 }
@@ -544,12 +611,14 @@ impl<'a> RefVm<'a> {
                     (args[0], args[1], args[2], args[3], args[4]);
                 let t_raw =
                     f32_boundary(f32_boundary(val - from_min) / f32_boundary(from_max - from_min));
-                let t = if func == "RemapClamped" {
-                    t_raw.clamp(0.0, 1.0)
+                let value =
+                    f32_boundary(to_min + f32_boundary(f32_boundary(to_max - to_min) * t_raw));
+                if func == "RemapClamped" {
+                    // The result, not the ratio, is clamped to the ordered output bounds.
+                    ref_clamp(value, ref_min(to_min, to_max), ref_max(to_min, to_max))
                 } else {
-                    t_raw
-                };
-                f32_boundary(to_min + f32_boundary(f32_boundary(to_max - to_min) * t))
+                    value
+                }
             }
 
             // ---------------- Comparisons & logic ----------------
@@ -584,11 +653,12 @@ impl<'a> RefVm<'a> {
                 if count == 0 {
                     return Err("And requires at least one argument".to_owned());
                 }
+                // 1.1.5: the deciding operand's own value is the result, so -0.0 survives.
                 let mut last = 0.0;
                 for i in 0..count {
                     last = self.eval_arg(index, i)?;
                     if last == 0.0 {
-                        return Ok(0.0);
+                        break;
                     }
                 }
                 last
@@ -597,13 +667,15 @@ impl<'a> RefVm<'a> {
                 if count == 0 {
                     return Err("Or requires at least one argument".to_owned());
                 }
+                // 1.1.5: when every operand is zero the result is the last operand's value.
+                let mut last = 0.0;
                 for i in 0..count {
-                    let v = self.eval_arg(index, i)?;
-                    if v != 0.0 {
-                        return Ok(v);
+                    last = self.eval_arg(index, i)?;
+                    if last != 0.0 {
+                        break;
                     }
                 }
-                0.0
+                last
             }
 
             // ---------------- Math ----------------
@@ -615,7 +687,7 @@ impl<'a> RefVm<'a> {
                 match func {
                     "Floor" => v.floor(),
                     "Ceil" => v.ceil(),
-                    "Round" => v.round(),
+                    "Round" => ref_round(v),
                     "Trunc" => v.trunc(),
                     // Sonolus v1.1.5 Frac: x - floor(x).
                     "Frac" => v - v.floor(),
@@ -639,8 +711,9 @@ impl<'a> RefVm<'a> {
                     "Cosh" => v.cosh(),
                     "Tanh" => v.tanh(),
                     "Log" => v.ln(),
-                    "Radian" => v.to_radians(),
-                    "Degree" => v.to_degrees(),
+                    // Binary32 products with the binary32 constants.
+                    "Radian" => v * f64::from(std::f32::consts::PI / 180.0),
+                    "Degree" => v * f64::from(57.295_78_f32),
                     _ => unreachable!(),
                 }
             }
@@ -677,40 +750,27 @@ impl<'a> RefVm<'a> {
                     self.eval_arg(index, 1)?
                 }
             }
+            // 1.1.5: loops are not Break levels (only Block is), and a loop yields the
+            // zero condition value that ended it, including -0.0.
             "While" => {
-                if count != 1 && count != 2 {
-                    return Err(format!("While requires 1 or 2 arguments, got {count}"));
-                }
-                let (cond, body) = if count == 1 { (None, 0) } else { (Some(0), 1) };
-                self.block_depth += 1;
-                let this_depth = self.block_depth;
-                let loop_res = (|| -> Result<f64, String> {
-                    loop {
-                        if let Some(c) = cond {
-                            if self.eval_arg(index, c)? == 0.0 {
-                                return Ok(0.0);
-                            }
-                        }
-                        self.eval_arg(index, body)?;
+                require_arity(func, count, 2)?;
+                loop {
+                    let cond = self.eval_arg(index, 0)?;
+                    if cond == 0.0 {
+                        break cond;
                     }
-                })();
-                self.block_depth -= 1;
-                self.finish_block(this_depth, loop_res)?
+                    self.eval_arg(index, 1)?;
+                }
             }
             "DoWhile" => {
                 require_arity(func, count, 2)?;
-                self.block_depth += 1;
-                let this_depth = self.block_depth;
-                let loop_res = (|| -> Result<f64, String> {
-                    loop {
-                        self.eval_arg(index, 0)?;
-                        if self.eval_arg(index, 1)? == 0.0 {
-                            return Ok(0.0);
-                        }
+                loop {
+                    self.eval_arg(index, 0)?;
+                    let cond = self.eval_arg(index, 1)?;
+                    if cond == 0.0 {
+                        break cond;
                     }
-                })();
-                self.block_depth -= 1;
-                self.finish_block(this_depth, loop_res)?
+                }
             }
             "Block" => {
                 require_arity(func, count, 1)?;
@@ -722,24 +782,28 @@ impl<'a> RefVm<'a> {
             }
             "Break" => {
                 require_arity(func, count, 2)?;
-                let levels = to_usize(self.eval_arg(index, 0)?)?;
+                let raw = self.eval_arg(index, 0)? as f32;
                 let value = self.eval_arg(index, 1)?;
-                if self.block_depth == 0 {
-                    return Err("Break executed outside a Block".to_owned());
+                // 1.1.5: the count is truncated toward zero (NaN -> 0, +Inf -> int minimum).
+                // A count below 1 or above the open Block levels leaves nothing: execution
+                // continues and Break yields its value.
+                let levels = if raw == f32::INFINITY {
+                    i32::MIN
+                } else {
+                    raw as i32
+                };
+                match usize::try_from(levels) {
+                    Ok(levels) if levels >= 1 && levels <= self.block_depth => {
+                        let target_depth = self.block_depth - levels + 1;
+                        self.break_signal = Some((target_depth, value));
+                        self.effects.push(RefEffect::Break {
+                            target_depth,
+                            value,
+                        });
+                        return Err("__ref_break__".to_owned());
+                    }
+                    _ => value,
                 }
-                if levels == 0 || levels > self.block_depth {
-                    return Err(format!(
-                        "Break count {levels} outside active block depth {}",
-                        self.block_depth
-                    ));
-                }
-                let target_depth = self.block_depth - levels + 1;
-                self.break_signal = Some((target_depth, value));
-                self.effects.push(RefEffect::Break {
-                    target_depth,
-                    value,
-                });
-                return Err("__ref_break__".to_owned());
             }
             "Switch" => {
                 if count == 0 || count % 2 == 0 {
@@ -800,107 +864,46 @@ impl<'a> RefVm<'a> {
             }
 
             // ---------------- Memory ----------------
-            "Get" => {
-                require_arity(func, count, 2)?;
-                let block_v = self.eval_arg(index, 0)?;
-                let slot_v = self.eval_arg(index, 1)?;
-                match (to_i64(block_v).ok(), to_usize(slot_v).ok()) {
-                    (Some(b), Some(s)) => self.read_mem(b, s)?,
-                    _ => 0.0,
+            "Get" | "GetShifted" | "GetPointed" => {
+                let pointed = func == "GetPointed";
+                let arity = match func {
+                    "Get" => 2,
+                    "GetShifted" => 4,
+                    _ => 3,
+                };
+                // 1.1.5 evaluates exactly three GetPointed operands; later ones never run.
+                if !pointed || count < arity {
+                    require_arity(func, count, arity)?;
                 }
-            }
-            "GetShifted" => {
-                require_arity(func, count, 4)?;
-                let block_v = self.eval_arg(index, 0)?;
-                let x = self.eval_arg(index, 1)?;
-                let y = self.eval_arg(index, 2)?;
-                let stride = self.eval_arg(index, 3)?;
-                let idx_v = x + y * stride;
-                match (to_i64(block_v).ok(), to_usize(idx_v).ok()) {
-                    (Some(b), Some(s)) => self.read_mem(b, s)?,
-                    _ => 0.0,
-                }
-            }
-            "GetPointed" => {
-                if count < 3 {
-                    return Err("GetPointed requires at least 3 arguments".to_owned());
-                }
-                let block_v = self.eval_arg(index, 0)?;
-                let ptr_idx = self.eval_arg(index, 1)?;
-                let offset = self.eval_arg(index, 2)?;
-                for i in 3..count {
-                    self.eval_arg(index, i)?;
-                }
-                let (addr, _) = self.resolve_pointed(block_v, ptr_idx, offset)?;
-                match addr {
-                    Some((b, s)) => self.read_mem(b, s)?,
-                    None => 0.0,
-                }
+                let operands = self.address_operands(index, arity)?;
+                let address = self.address(&operands, pointed);
+                self.read_mem(address)
             }
             "Set" | "SetAdd" | "SetSubtract" | "SetMultiply" | "SetDivide" | "SetMod"
-            | "SetRem" | "SetPower" => {
-                require_arity(func, count, 3)?;
-                let block = to_i64(self.eval_arg(index, 0)?)?;
-                let slot_v = self.eval_arg(index, 1)?;
-                let slot = to_usize_for_block(block, slot_v)?;
-                let old = if func == "Set" {
+            | "SetRem" | "SetPower" | "SetShifted" | "SetAddShifted" | "SetSubtractShifted"
+            | "SetMultiplyShifted" | "SetDivideShifted" | "SetModShifted" | "SetRemShifted"
+            | "SetPowerShifted" | "SetPointed" | "SetAddPointed" | "SetSubtractPointed"
+            | "SetMultiplyPointed" | "SetDividePointed" | "SetModPointed" | "SetRemPointed"
+            | "SetPowerPointed" => {
+                let pointed = func.ends_with("Pointed");
+                let address_len = if pointed {
+                    3
+                } else if func.ends_with("Shifted") {
+                    4
+                } else {
+                    2
+                };
+                require_arity(func, count, address_len + 1)?;
+                let operands = self.address_operands(index, address_len)?;
+                let rhs = self.eval_arg(index, address_len)?;
+                let address = self.address(&operands, pointed);
+                let old = if matches!(func, "Set" | "SetShifted" | "SetPointed") {
                     0.0
                 } else {
-                    match slot {
-                        Some(s) => self.read_mem(block, s)?,
-                        None => 0.0,
-                    }
+                    self.read_mem(address)
                 };
-                let rhs = self.eval_arg(index, 2)?;
                 let result = Self::apply_compound_op(func, old, rhs)?;
-                if let Some(s) = slot {
-                    self.set_mem_from_instruction(block, s, result)?;
-                }
-                result
-            }
-            "SetShifted" | "SetAddShifted" | "SetSubtractShifted" | "SetMultiplyShifted"
-            | "SetDivideShifted" | "SetModShifted" | "SetRemShifted" | "SetPowerShifted" => {
-                require_arity(func, count, 5)?;
-                let block = to_i64(self.eval_arg(index, 0)?)?;
-                let x = self.eval_arg(index, 1)?;
-                let y = self.eval_arg(index, 2)?;
-                let stride = self.eval_arg(index, 3)?;
-                let slot = to_usize_for_block(block, x + y * stride)?;
-                let old = if func == "SetShifted" {
-                    0.0
-                } else {
-                    match slot {
-                        Some(s) => self.read_mem(block, s)?,
-                        None => 0.0,
-                    }
-                };
-                let rhs = self.eval_arg(index, 4)?;
-                let result = Self::apply_compound_op(func, old, rhs)?;
-                if let Some(s) = slot {
-                    self.set_mem_from_instruction(block, s, result)?;
-                }
-                result
-            }
-            "SetPointed" | "SetAddPointed" | "SetSubtractPointed" | "SetMultiplyPointed"
-            | "SetDividePointed" | "SetModPointed" | "SetRemPointed" | "SetPowerPointed" => {
-                require_arity(func, count, 4)?;
-                let block_v = self.eval_arg(index, 0)?;
-                let ptr_idx = self.eval_arg(index, 1)?;
-                let offset = self.eval_arg(index, 2)?;
-                let (addr, _) = self.resolve_pointed(block_v, ptr_idx, offset)?;
-                let old = if func == "SetPointed" {
-                    0.0
-                } else {
-                    match addr {
-                        Some((b, s)) => self.read_mem(b, s)?,
-                        None => 0.0,
-                    }
-                };
-                let rhs = self.eval_arg(index, 3)?;
-                let result = Self::apply_compound_op(func, old, rhs)?;
-                if let Some((b, s)) = addr {
-                    self.set_mem_from_instruction(b, s, result)?;
-                }
+                self.write_mem(address, result);
                 result
             }
             "IncrementPre"
@@ -910,62 +913,31 @@ impl<'a> RefVm<'a> {
             | "IncrementPrePointed"
             | "IncrementPostPointed"
             | "DecrementPrePointed"
-            | "DecrementPostPointed" => {
-                let pointed = func.ends_with("Pointed");
-                require_arity(func, count, if pointed { 3 } else { 2 })?;
-                let addr = if pointed {
-                    let block_v = self.eval_arg(index, 0)?;
-                    let ptr_idx = self.eval_arg(index, 1)?;
-                    let offset = self.eval_arg(index, 2)?;
-                    self.resolve_pointed(block_v, ptr_idx, offset)?.0
-                } else {
-                    let block = to_i64(self.eval_arg(index, 0)?)?;
-                    let slot = to_usize_for_block(block, self.eval_arg(index, 1)?)?;
-                    slot.map(|s| (block, s))
-                };
-                let old = match addr {
-                    Some((b, s)) => self.read_mem(b, s)?,
-                    None => 0.0,
-                };
-                let delta = if func.starts_with("Increment") {
-                    1.0
-                } else {
-                    -1.0
-                };
-                let new = f32_boundary(old + delta);
-                if let Some((b, s)) = addr {
-                    self.set_mem_from_instruction(b, s, new)?;
-                }
-                // Official Sonolus convention: Pre returns old, Post returns new.
-                if func.contains("Pre") {
-                    old
-                } else {
-                    new
-                }
-            }
-            "IncrementPreShifted"
+            | "DecrementPostPointed"
+            | "IncrementPreShifted"
             | "IncrementPostShifted"
             | "DecrementPreShifted"
             | "DecrementPostShifted" => {
-                require_arity(func, count, 4)?;
-                let block = to_i64(self.eval_arg(index, 0)?)?;
-                let x = self.eval_arg(index, 1)?;
-                let y = self.eval_arg(index, 2)?;
-                let stride = self.eval_arg(index, 3)?;
-                let slot = to_usize_for_block(block, x + y * stride)?;
-                let old = match slot {
-                    Some(s) => self.read_mem(block, s)?,
-                    None => 0.0,
+                let pointed = func.ends_with("Pointed");
+                let arity = if pointed {
+                    3
+                } else if func.ends_with("Shifted") {
+                    4
+                } else {
+                    2
                 };
+                require_arity(func, count, arity)?;
+                let operands = self.address_operands(index, arity)?;
+                let address = self.address(&operands, pointed);
+                let old = self.read_mem(address);
                 let delta = if func.starts_with("Increment") {
                     1.0
                 } else {
                     -1.0
                 };
                 let new = f32_boundary(old + delta);
-                if let Some(s) = slot {
-                    self.set_mem_from_instruction(block, s, new)?;
-                }
+                self.write_mem(address, new);
+                // Pre returns the old value, Post the new one.
                 if func.contains("Pre") {
                     old
                 } else {
@@ -1008,18 +980,8 @@ impl<'a> RefVm<'a> {
             // ---------------- Overlap-safe Memory Copy ----------------
             "Copy" => {
                 require_arity(func, count, 5)?;
-                let src_block = to_i64(self.eval_arg(index, 0)?)?;
-                let src_idx = to_usize(self.eval_arg(index, 1)?)?;
-                let dst_block = to_i64(self.eval_arg(index, 2)?)?;
-                let dst_idx = to_usize(self.eval_arg(index, 3)?)?;
-                let len = to_usize(self.eval_arg(index, 4)?)?;
-                let mut snapshot = Vec::with_capacity(len);
-                for offset in 0..len {
-                    snapshot.push(self.read_mem(src_block, src_idx + offset)?);
-                }
-                for (offset, value) in snapshot.into_iter().enumerate() {
-                    self.set_mem_from_instruction(dst_block, dst_idx + offset, value)?;
-                }
+                let operands = self.address_operands(index, 5)?;
+                self.copy_mem(&operands)?;
                 0.0
             }
 
@@ -1067,36 +1029,34 @@ impl<'a> RefVm<'a> {
 
             // ---------------- External event recording (Draw / Play / Spawn) ----------------
             "Draw" => {
-                // Official Draw page: id, four corners, z1, alpha, optional z2-z4.
-                // 1.1.5 Compile (static) carries operand counts 11 and 14. Counts 12
-                // and 13 are unspecified and fail closed. Absent z2-z4 reuse z1 (policy
-                // that production also follows; ASSUMPTION, not official, not independent).
-                if count != 11 && count != 14 {
-                    return Err(format!("Draw expects 11 or 14 args, got {count}"));
+                // 1.1.5 evaluates exactly 14 operands from at least 11: missing z2-z4 are 0
+                // and operands after the 14th are never evaluated. Fewer than 11 fail closed.
+                if count < 11 {
+                    return Err(format!("Draw expects at least 11 args, got {count}"));
                 }
-                let a = self.eval_all_args(index)?;
-                let z = if count == 14 {
-                    [a[9], a[11], a[12], a[13]]
-                } else {
-                    [a[9]; 4]
-                };
-                self.effects.push(RefEffect::Draw {
-                    sprite_id: a[0],
-                    corners: [[a[1], a[2]], [a[3], a[4]], [a[5], a[6]], [a[7], a[8]]],
-                    z,
-                    alpha: a[10],
-                });
+                let mut a = Vec::with_capacity(14);
+                for i in 0..14 {
+                    a.push(if i < count {
+                        self.eval_arg(index, i)?
+                    } else {
+                        0.0
+                    });
+                }
+                self.request(
+                    HostGate::Render,
+                    RefEffect::Draw {
+                        sprite_id: a[0],
+                        corners: [[a[1], a[2]], [a[3], a[4]], [a[5], a[6]], [a[7], a[8]]],
+                        z: [a[9], a[11], a[12], a[13]],
+                        alpha: a[10],
+                    },
+                );
                 0.0
             }
             "Play" => {
+                // 1.1.5 Watch ignores an immediate Play: the operands run, nothing is played.
                 require_arity(func, count, 2)?;
-                let clip_id = self.eval_arg(index, 0)?;
-                let min_distance = self.eval_arg(index, 1)?;
-                self.effects.push(RefEffect::Play {
-                    clip_id,
-                    min_distance,
-                    scheduled_time: None,
-                });
+                self.eval_all_args(index)?;
                 0.0
             }
             "PlayScheduled" => {
@@ -1104,11 +1064,14 @@ impl<'a> RefVm<'a> {
                 let clip_id = self.eval_arg(index, 0)?;
                 let time = self.eval_arg(index, 1)?;
                 let min_distance = self.eval_arg(index, 2)?;
-                self.effects.push(RefEffect::Play {
-                    clip_id,
-                    min_distance,
-                    scheduled_time: Some(time),
-                });
+                self.request(
+                    HostGate::Audio,
+                    RefEffect::Play {
+                        clip_id,
+                        min_distance,
+                        scheduled_time: Some(time),
+                    },
+                );
                 0.0
             }
             "Spawn" => {
@@ -1116,10 +1079,13 @@ impl<'a> RefVm<'a> {
                     return Err("Spawn requires at least an archetype id".to_owned());
                 }
                 let args = self.eval_all_args(index)?;
-                self.effects.push(RefEffect::Spawn {
-                    archetype_id: args[0],
-                    data: args[1..].to_vec(),
-                });
+                self.request(
+                    HostGate::Spawn,
+                    RefEffect::Spawn {
+                        archetype_id: args[0],
+                        data: args[1..].to_vec(),
+                    },
+                );
                 0.0
             }
 
@@ -1137,44 +1103,47 @@ impl<'a> RefVm<'a> {
             }
             "StackEnter" => {
                 require_arity(func, count, 1)?;
-                let size = to_i64(self.eval_arg(index, 0)?)?;
+                let size = to_index(self.eval_arg(index, 0)?);
                 let next_fp = self.stack_pointer().wrapping_add(1);
                 self.set_stack_pointer(next_fp);
                 let prev_fp = self.stack_frame_pointer();
-                self.stack_write_raw(next_fp, 0.0, prev_fp as f64)?;
+                self.stack_write_raw(next_fp, 0.0, f64::from(prev_fp));
                 self.set_stack_frame_pointer(next_fp);
-                self.set_stack_pointer(next_fp.wrapping_add(size));
+                let top = self.stack_pointer();
+                self.set_stack_pointer(top.wrapping_add(size));
                 0.0
             }
             "StackLeave" => {
                 require_arity(func, count, 0)?;
                 let fp = self.stack_frame_pointer();
                 self.set_stack_pointer(fp);
-                let prev_fp = self.stack_read_raw(fp, 0.0)? as i64;
+                let prev_fp = to_index(self.stack_read_raw(fp, 0.0));
                 self.set_stack_frame_pointer(prev_fp);
-                self.set_stack_pointer(fp.wrapping_sub(1));
+                let top = self.stack_pointer();
+                self.set_stack_pointer(top.wrapping_sub(1));
                 0.0
             }
             "StackGrow" => {
                 require_arity(func, count, 1)?;
-                let size = to_i64(self.eval_arg(index, 0)?)?;
+                let size = to_index(self.eval_arg(index, 0)?);
                 let ptr = self.stack_pointer().wrapping_add(size);
                 self.set_stack_pointer(ptr);
-                ptr as f64
+                f64::from(ptr)
             }
             "StackPush" => {
                 require_arity(func, count, 1)?;
                 let value = self.eval_arg(index, 0)?;
                 let ptr = self.stack_pointer().wrapping_add(1);
                 self.set_stack_pointer(ptr);
-                self.stack_write_raw(ptr, 0.0, value)?;
-                ptr as f64
+                self.stack_write_raw(ptr, 0.0, value);
+                f64::from(ptr)
             }
             "StackPop" => {
                 require_arity(func, count, 0)?;
                 let ptr = self.stack_pointer();
-                let value = self.stack_read_raw(ptr, 0.0)?;
-                self.set_stack_pointer(ptr.wrapping_sub(1));
+                let value = self.stack_read_raw(ptr, 0.0);
+                let top = self.stack_pointer();
+                self.set_stack_pointer(top.wrapping_sub(1));
                 value
             }
             "StackGet" | "StackGetFrame" => {
@@ -1185,7 +1154,7 @@ impl<'a> RefVm<'a> {
                 } else {
                     self.stack_frame_pointer()
                 };
-                self.stack_read_raw(base, offset)?
+                self.stack_read_raw(base, offset)
             }
             "StackSet" | "StackSetFrame" => {
                 require_arity(func, count, 2)?;
@@ -1196,27 +1165,27 @@ impl<'a> RefVm<'a> {
                 } else {
                     self.stack_frame_pointer()
                 };
-                self.stack_write_raw(base, offset, value)?;
-                // Official pages: returns the assigned value.
+                self.stack_write_raw(base, offset, value);
+                // Returns the assigned value, also when the address names nothing.
                 f32_boundary(value)
             }
             "StackGetPointer" => {
                 require_arity(func, count, 0)?;
-                self.stack_pointer() as f64
+                f64::from(self.stack_pointer())
             }
             "StackSetPointer" => {
                 require_arity(func, count, 1)?;
-                let ptr = to_i64(self.eval_arg(index, 0)?)?;
+                let ptr = to_index(self.eval_arg(index, 0)?);
                 self.set_stack_pointer(ptr);
                 0.0
             }
             "StackGetFramePointer" => {
                 require_arity(func, count, 0)?;
-                self.stack_frame_pointer() as f64
+                f64::from(self.stack_frame_pointer())
             }
             "StackSetFramePointer" => {
                 require_arity(func, count, 1)?;
-                let fp = to_i64(self.eval_arg(index, 0)?)?;
+                let fp = to_index(self.eval_arg(index, 0)?);
                 self.set_stack_frame_pointer(fp);
                 0.0
             }

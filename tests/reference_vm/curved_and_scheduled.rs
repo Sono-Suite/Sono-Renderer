@@ -45,8 +45,8 @@ const CURVED_SPECS: &[(&str, usize, usize)] = &[
     ("DrawCurvedT", 14, 17),
 ];
 
-/// Dispatch for the six curved-draw operations. Operands are evaluated left to
-/// right in full, then recorded. The result is `0`.
+/// Dispatch for the six curved-draw operations. 1.1.5 evaluates exactly `total` operands
+/// from at least `required`: missing ones are 0 and later ones are never evaluated.
 pub(super) fn eval_curved(vm: &mut RefVm<'_>, index: usize, func: &str) -> Result<f64, String> {
     let spec = CURVED_SPECS.iter().find(|(name, _, _)| *name == func);
     let &(kind, required, total) = match spec {
@@ -54,41 +54,49 @@ pub(super) fn eval_curved(vm: &mut RefVm<'_>, index: usize, func: &str) -> Resul
         None => return Err(format!("{func} is not a curved-draw operation")),
     };
     let count = vm.nodes[index].args.len();
-    if count != required && count != total {
+    if count < required {
         return Err(format!(
-            "{func} expects {required} or {total} args, got {count}"
+            "{func} expects at least {required} args, got {count}"
         ));
     }
-    let operands = vm.eval_all_args(index)?;
-    vm.effects.push(RefEffect::CurvedDraw { kind, operands });
+    let mut operands = Vec::with_capacity(total);
+    for i in 0..total {
+        operands.push(if i < count {
+            vm.eval_arg(index, i)?
+        } else {
+            0.0
+        });
+    }
+    vm.request(HostGate::Render, RefEffect::CurvedDraw { kind, operands });
     Ok(0.0)
 }
 
 /// `AddLifeScheduled(value, time)`: evaluates both operands, records the request and
-/// returns `0`. The official page restricts the call to `preprocess`. A context with
-/// no lifecycle stage cannot be shown to be preprocess, so it fails closed, as the
-/// production interpreter does (ASSUMPTION: the no-stage case is not stated by the page).
+/// returns `0`. Only `preprocess` may make it; other stages drop it. With no lifecycle
+/// stage it fails closed, as the production interpreter does (ASSUMPTION).
 pub(super) fn eval_add_life_scheduled(vm: &mut RefVm<'_>, index: usize) -> Result<f64, String> {
     require_arity("AddLifeScheduled", vm.nodes[index].args.len(), 2)?;
-    match vm.lifecycle_stage {
-        Some(RefStage::Preprocess) => {}
-        Some(stage) => {
-            return Err(format!(
-                "AddLifeScheduled is only callable during preprocess, not {stage:?}"
-            ))
-        }
-        None => {
-            return Err(
-                "AddLifeScheduled is only callable during preprocess; no lifecycle stage is set"
-                    .to_owned(),
-            )
-        }
+    if vm.lifecycle_stage.is_none() {
+        return Err(
+            "AddLifeScheduled is only callable during preprocess; no lifecycle stage is set"
+                .to_owned(),
+        );
     }
     let args = vm.eval_all_args(index)?;
-    vm.effects.push(RefEffect::ScheduledLife {
-        value: args[0],
-        time: args[1],
-    });
+    // 1.1.5 takes the life value as an integer: truncation toward zero, NaN -> 0 and
+    // +Inf -> int minimum.
+    let single = args[0] as f32;
+    let value = if single == f32::INFINITY {
+        i32::MIN
+    } else {
+        single as i32
+    };
+    if vm.lifecycle_stage == Some(RefStage::Preprocess) {
+        vm.effects.push(RefEffect::ScheduledLife {
+            value: f64::from(value),
+            time: args[1],
+        });
+    }
     Ok(0.0)
 }
 
@@ -100,26 +108,21 @@ fn curved_graph(func: &str, count: usize) -> (Graph, usize) {
 }
 
 #[test]
-fn ref_vm_curved_draw_arity_accepts_only_required_or_full_counts() {
+fn ref_vm_curved_draw_pads_to_the_full_count_and_ignores_extras() {
     for &(func, required, total) in CURVED_SPECS {
-        for count in [required - 1, required + 1, total - 1, total + 1] {
-            if count == required || count == total {
-                continue;
-            }
-            let (g, entry) = curved_graph(func, count);
-            assert!(
-                RefVm::new(&g.nodes).execute(entry).is_err(),
-                "{func} with {count} args must fail closed"
-            );
-        }
-        for count in [required, total] {
+        let (g, entry) = curved_graph(func, required - 1);
+        assert!(RefVm::new(&g.nodes).execute(entry).is_err(), "{func}");
+        for count in [required, required + 1, total, total + 1] {
             let (g, entry) = curved_graph(func, count);
             let mut vm = RefVm::new(&g.nodes);
             assert_eq!(vm.execute(entry).unwrap(), 0.0, "{func} with {count} args");
+            let expected: Vec<f64> = (0..total)
+                .map(|i| if i < count { i as f64 + 1.0 } else { 0.0 })
+                .collect();
             match &vm.effects[0] {
                 RefEffect::CurvedDraw { kind, operands } => {
                     assert_eq!(*kind, func);
-                    assert_eq!(operands.len(), count);
+                    assert_eq!(*operands, expected, "{func} with {count} args");
                 }
                 other => panic!("unexpected effect {other:?}"),
             }
@@ -190,9 +193,7 @@ fn ref_vm_add_life_scheduled_arity_stage_and_recording() {
         RefStage::Terminate,
     ] {
         let mut vm = RefVm::new(&g.nodes).with_lifecycle_stage(stage);
-        assert!(
-            vm.execute(ok).is_err(),
-            "AddLifeScheduled must fail during {stage:?}"
-        );
+        assert_eq!(vm.execute(ok), Ok(0.0), "{stage:?}");
+        assert!(vm.effects.is_empty(), "{stage:?} must not schedule life");
     }
 }

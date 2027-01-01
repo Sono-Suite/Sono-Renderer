@@ -1025,11 +1025,12 @@
       "evidence_assumptions": [
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ],
-      "testing_vm_accepted_arities": [],
+      "testing_vm_accepted_arities": [
+        2
+      ],
       "testing_vm_rejected_arities": [
         0,
         1,
-        2,
         3,
         4,
         5,
@@ -2407,6 +2408,8 @@
       ],
       "testing_vm_accepted_arities": [
         11,
+        12,
+        13,
         14
       ],
       "testing_vm_rejected_arities": [
@@ -2420,9 +2423,7 @@
         7,
         8,
         9,
-        10,
-        12,
-        13
+        10
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1002",
       "sono_gcc_route": "direct",
@@ -2485,7 +2486,11 @@
       ],
       "testing_vm_accepted_arities": [
         14,
-        17
+        15,
+        16,
+        17,
+        18,
+        19
       ],
       "testing_vm_rejected_arities": [
         0,
@@ -2501,11 +2506,7 @@
         10,
         11,
         12,
-        13,
-        15,
-        16,
-        18,
-        19
+        13
       ],
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
@@ -2564,6 +2565,8 @@
       ],
       "testing_vm_accepted_arities": [
         16,
+        17,
+        18,
         19
       ],
       "testing_vm_rejected_arities": [
@@ -2582,9 +2585,7 @@
         12,
         13,
         14,
-        15,
-        17,
-        18
+        15
       ],
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
@@ -2643,7 +2644,11 @@
       ],
       "testing_vm_accepted_arities": [
         14,
-        17
+        15,
+        16,
+        17,
+        18,
+        19
       ],
       "testing_vm_rejected_arities": [
         0,
@@ -2659,11 +2664,7 @@
         10,
         11,
         12,
-        13,
-        15,
-        16,
-        18,
-        19
+        13
       ],
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
@@ -2722,6 +2723,8 @@
       ],
       "testing_vm_accepted_arities": [
         16,
+        17,
+        18,
         19
       ],
       "testing_vm_rejected_arities": [
@@ -2740,9 +2743,7 @@
         12,
         13,
         14,
-        15,
-        17,
-        18
+        15
       ],
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
@@ -2800,7 +2801,11 @@
       ],
       "testing_vm_accepted_arities": [
         14,
-        17
+        15,
+        16,
+        17,
+        18,
+        19
       ],
       "testing_vm_rejected_arities": [
         0,
@@ -2816,11 +2821,7 @@
         10,
         11,
         12,
-        13,
-        15,
-        16,
-        18,
-        19
+        13
       ],
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
@@ -2879,7 +2880,11 @@
       ],
       "testing_vm_accepted_arities": [
         14,
-        17
+        15,
+        16,
+        17,
+        18,
+        19
       ],
       "testing_vm_rejected_arities": [
         0,
@@ -2895,11 +2900,7 @@
         10,
         11,
         12,
-        13,
-        15,
-        16,
-        18,
-        19
+        13
       ],
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
@@ -16243,8 +16244,8 @@
   ],
   "native_note": "Multi-line match arms and prefix dispatch (Ease*, Increment*/Decrement*) were not captured by the literal-match regex; corrected by hand where noted.",
   "evidence_legend": {
-    "independent": "Expected value fixed by an official contract or by 1.1.5 compatibility research verified against a recorded source, AND asserted by a literal expectation in the repository, not derived from production, from the Testing VM's duplicated algorithm, or from production-behaviour conventions; edge cases covered or listed as limitations. Pure mathematics, Testing VM / production agreement, and differential-only checks do not qualify. Audit 2026-12-27 (docs/VM_CONFORMANCE_AUDIT.md \u00a715): 8 of 30 retained.",
-    "partly-assumed": "Some observable behaviour is evidenced, but a convention, boundary, seed, origin or edge case is an assumption. Entries downgraded on 2026-12-27 (\u00a715) are here when the compatibility research supports the semantics but expectations are differential-only, a libm/return convention is unestablished, or a shared convention was previously production-derived.",
+    "independent": "Expected value fixed by an official contract or by 1.1.5 compatibility research verified against a recorded source, AND asserted by a literal expectation in the repository, not derived from production, from the Testing VM's duplicated algorithm, or from production-behaviour conventions; edge cases covered or listed as limitations. Pure mathematics, Testing VM / production agreement, and differential-only checks do not qualify. Audit 2026-12-27 (docs/VM_CONFORMANCE_AUDIT.md §15): 8 of 30 retained.",
+    "partly-assumed": "Some observable behaviour is evidenced, but a convention, boundary, seed, origin or edge case is an assumption. Entries downgraded on 2026-12-27 (§15) are here when the compatibility research supports the semantics but expectations are differential-only, a libm/return convention is unestablished, or a shared convention was previously production-derived.",
     "production-derived": "Expected value is taken from production behaviour or a convention shared with production; agreement is not conformance evidence."
   },
   "evidence_counts_official_implemented": {

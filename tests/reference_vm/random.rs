@@ -69,6 +69,11 @@ fn unit_sample_mantissa(vm: &mut RefVm<'_>) -> f32 {
     f32::from_bits(bits) - 1.0
 }
 
+/// Instance identifier of a scheduled loop or particle effect: a `Random(1, 2)` draw.
+pub(super) fn instance_id(vm: &mut RefVm<'_>) -> f64 {
+    f64::from(1.0 + unit_sample_mantissa(vm))
+}
+
 /// Bound conversion for `RandomInteger`, from the 1.1.5 semantics above.
 /// `+Inf` selects int32 minimum; every other value is converted with a saturating truncation
 /// (truncate toward zero, saturate, NaN -> 0).

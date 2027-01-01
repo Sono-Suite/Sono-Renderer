@@ -14,16 +14,16 @@
 //!   `MoveParticleEffect` takes 9 arguments (instance id, then the corner pairs)
 //!   and returns 0; `DestroyParticleEffect` takes 1 argument and returns 0.
 //!
-//! ASSUMPTIONS: the origin of the returned instance identifiers is not specified,
-//! so the reference starts both counters at 1 and tests compare identifiers only
-//! through their relations (uniqueness and first-appearance order). The numeric
-//! effect-id range and the handling of unknown ids are unspecified and not tested.
+//! Sonolus 1.1.5 behaviour (compatibility research), which overrides the contracts above:
+//! - Watch ignores `PlayLooped` (it returns 0) and `StopLooped`; only the scheduled forms act.
+//! - `PlayLoopedScheduled` and `SpawnParticleEffect` return 0, and do nothing, when the
+//!   clip or effect is not loaded. Otherwise the instance identifier is a random value in
+//!   `[1, 2)` drawn from the same generator as `Random`, which advances it.
+//!
+//! NOT MODELLED: whether the host accepts the request in the current callback, and how a
+//! non-integer clip or effect id is matched (truncated here).
 
 use super::*;
-use renderer::runtime::{AudioEffectEvent, ParticleEffectEvent};
-
-/// Counter origin for looped-audio instance ids (ASSUMPTION: not specified).
-pub(super) const ASSUMED_FIRST_INSTANCE_ID: i64 = 1;
 
 fn corners_from(values: &[f64]) -> [[f64; 2]; 4] {
     [
@@ -34,49 +34,46 @@ fn corners_from(values: &[f64]) -> [[f64; 2]; 4] {
     ]
 }
 
+/// Whether the host has the resource `id`.
+fn loaded(ids: &BTreeSet<u32>, id: f64) -> bool {
+    ids.contains(&(id as u32))
+}
+
 /// Dispatch for the four looped-audio host calls.
 pub(super) fn eval_looped(vm: &mut RefVm<'_>, index: usize, func: &str) -> Result<f64, String> {
     match func {
         "PlayLooped" => {
             require_arity(func, vm.nodes[index].args.len(), 1)?;
-            let clip_id = vm.eval_arg(index, 0)?;
-            let instance_id = vm.next_loop_instance;
-            vm.next_loop_instance += 1;
-            vm.effects.push(RefEffect::LoopedPlay {
-                instance_id,
-                clip_id,
-                start_time: None,
-            });
-            Ok(instance_id as f64)
+            vm.eval_arg(index, 0)?;
+            Ok(0.0)
         }
         "PlayLoopedScheduled" => {
             require_arity(func, vm.nodes[index].args.len(), 2)?;
             let args = vm.eval_all_args(index)?;
-            let instance_id = vm.next_loop_instance;
-            vm.next_loop_instance += 1;
+            if !vm.host_accepts(HostGate::Audio) || !loaded(&vm.effect_clips, args[0]) {
+                return Ok(0.0);
+            }
+            let instance_id = random::instance_id(vm);
             vm.effects.push(RefEffect::LoopedPlay {
                 instance_id,
                 clip_id: args[0],
                 start_time: Some(args[1]),
             });
-            Ok(instance_id as f64)
+            Ok(instance_id)
         }
         "StopLooped" => {
             require_arity(func, vm.nodes[index].args.len(), 1)?;
-            let loop_id = vm.eval_arg(index, 0)?;
-            vm.effects.push(RefEffect::LoopedStop {
-                loop_id,
-                end_time: None,
-            });
+            vm.eval_arg(index, 0)?;
             Ok(0.0)
         }
         "StopLoopedScheduled" => {
             require_arity(func, vm.nodes[index].args.len(), 2)?;
             let args = vm.eval_all_args(index)?;
-            vm.effects.push(RefEffect::LoopedStop {
+            let stop = RefEffect::LoopedStop {
                 loop_id: args[0],
                 end_time: Some(args[1]),
-            });
+            };
+            vm.request(HostGate::Audio, stop);
             Ok(0.0)
         }
         other => Err(format!("looped dispatch received {other}")),
@@ -90,8 +87,10 @@ pub(super) fn eval_particle(vm: &mut RefVm<'_>, index: usize, func: &str) -> Res
         "SpawnParticleEffect" => {
             require_arity(func, count, 11)?;
             let a = vm.eval_all_args(index)?;
-            let instance_id = vm.next_particle_instance;
-            vm.next_particle_instance += 1;
+            if !vm.host_accepts(HostGate::Particle) || !loaded(&vm.particle_effects, a[0]) {
+                return Ok(0.0);
+            }
+            let instance_id = random::instance_id(vm);
             vm.effects.push(RefEffect::ParticleSpawn {
                 instance_id,
                 effect_id: a[0],
@@ -99,21 +98,25 @@ pub(super) fn eval_particle(vm: &mut RefVm<'_>, index: usize, func: &str) -> Res
                 duration: a[9],
                 looped: a[10],
             });
-            Ok(instance_id as f64)
+            Ok(instance_id)
         }
         "MoveParticleEffect" => {
             require_arity(func, count, 9)?;
             let a = vm.eval_all_args(index)?;
-            vm.effects.push(RefEffect::ParticleMove {
+            let moved = RefEffect::ParticleMove {
                 instance_id: a[0],
                 corners: corners_from(&a[1..9]),
-            });
+            };
+            vm.request(HostGate::Particle, moved);
             Ok(0.0)
         }
         "DestroyParticleEffect" => {
             require_arity(func, count, 1)?;
             let instance_id = vm.eval_arg(index, 0)?;
-            vm.effects.push(RefEffect::ParticleDestroy { instance_id });
+            vm.request(
+                HostGate::Particle,
+                RefEffect::ParticleDestroy { instance_id },
+            );
             Ok(0.0)
         }
         other => Err(format!("particle dispatch received {other}")),
@@ -134,21 +137,6 @@ mod tests {
         (g.nodes, entry)
     }
 
-    /// Normalises instance identifiers by first appearance so that the two
-    /// interpreters can be compared without assuming the same counter origin.
-    fn normalise_ids(ids: &[i64]) -> Vec<usize> {
-        let mut seen: Vec<i64> = Vec::new();
-        ids.iter()
-            .map(|&id| match seen.iter().position(|&s| s == id) {
-                Some(p) => p,
-                None => {
-                    seen.push(id);
-                    seen.len() - 1
-                }
-            })
-            .collect()
-    }
-
     /// Looped-audio sequence. Graph nodes are expressions, so each call node is
     /// used once and loop identifiers are literals rather than shared node results.
     fn looped_sequence(g: &mut Graph) -> usize {
@@ -165,26 +153,35 @@ mod tests {
     }
 
     #[test]
-    fn ref_looped_audio_returns_unique_instances_and_zero_on_stop() {
+    fn ref_looped_audio_acts_only_when_scheduled_and_loaded() {
         let mut g = Graph::new();
         let entry = looped_sequence(&mut g);
         let nodes = g.nodes;
+
+        let mut unloaded = RefVm::new(&nodes);
+        assert_eq!(unloaded.execute(entry).unwrap(), 0.0);
+        assert_eq!(unloaded.random_state, random::TEST_FIXTURE_STATE);
+        assert_eq!(
+            unloaded.effects,
+            vec![RefEffect::LoopedStop {
+                loop_id: 2.0,
+                end_time: Some(10.0)
+            }]
+        );
+
         let mut vm = RefVm::new(&nodes);
+        vm.effect_clips.extend([3, 4]);
         assert_eq!(vm.execute(entry).unwrap(), 0.0);
-        let plays: Vec<i64> = vm
-            .effects
-            .iter()
-            .filter_map(|e| match e {
-                RefEffect::LoopedPlay { instance_id, .. } => Some(*instance_id),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(plays.len(), 2);
-        assert_ne!(plays[0], plays[1], "instance ids must be unique");
-        assert!(vm.effects.iter().any(|e| matches!(
-            e,
-            RefEffect::LoopedStop { end_time: Some(t), .. } if *t == 10.0
-        )));
+        assert!(matches!(
+            vm.effects[0],
+            RefEffect::LoopedPlay { instance_id, clip_id, start_time: Some(t) }
+                if (1.0..2.0).contains(&instance_id) && clip_id == 4.0 && t == 10.0
+        ));
+        assert_eq!(
+            vm.effects.len(),
+            2,
+            "immediate play and stop record nothing"
+        );
     }
 
     #[test]
@@ -232,13 +229,23 @@ mod tests {
         spawn_vals.extend_from_slice(&CORNERS);
         spawn_vals.extend_from_slice(&[2.5, 1.0]);
         let (nodes, entry) = call_graph("SpawnParticleEffect", &spawn_vals);
+
+        let mut unloaded = RefVm::new(&nodes);
+        assert_eq!(unloaded.execute(entry).unwrap(), 0.0);
+        assert!(unloaded.effects.is_empty());
+
         let mut vm = RefVm::new(&nodes);
+        vm.particle_effects.insert(7);
         let id = vm.execute(entry).unwrap();
-        assert_eq!(id, ASSUMED_FIRST_INSTANCE_ID as f64);
+        // 0x2545_F491 >> 9 = 0x0012_A2FA is the mantissa of the first sample.
+        assert_eq!(
+            id.to_bits(),
+            f64::from(f32::from_bits(0x3F92_A2FA)).to_bits()
+        );
         assert_eq!(
             vm.effects[0],
             RefEffect::ParticleSpawn {
-                instance_id: 1,
+                instance_id: id,
                 effect_id: 7.0,
                 corners: [[-1.0, -2.0], [-1.0, 2.0], [1.0, 2.0], [1.0, -2.0]],
                 duration: 2.5,
@@ -251,110 +258,17 @@ mod tests {
         let (nodes, entry) = call_graph("MoveParticleEffect", &move_vals);
         let mut vm = RefVm::new(&nodes);
         assert_eq!(vm.execute(entry).unwrap(), 0.0);
-        assert!(
-            matches!(vm.effects[0], RefEffect::ParticleMove { instance_id, .. } if instance_id == 1.0)
-        );
+        assert!(matches!(
+            vm.effects[0],
+            RefEffect::ParticleMove { instance_id, .. } if instance_id == id
+        ));
 
         let (nodes, entry) = call_graph("DestroyParticleEffect", &[id]);
         let mut vm = RefVm::new(&nodes);
         assert_eq!(vm.execute(entry).unwrap(), 0.0);
         assert_eq!(
             vm.effects[0],
-            RefEffect::ParticleDestroy { instance_id: 1.0 }
+            RefEffect::ParticleDestroy { instance_id: id }
         );
-    }
-
-    #[test]
-    fn differential_looped_audio_matches_watchvm_up_to_instance_ids() {
-        // Production consistency check: WatchVm agreement is not independent evidence.
-        let mut g = Graph::new();
-        let entry = looped_sequence(&mut g);
-        let nodes = g.nodes;
-
-        let mut rv = RefVm::new(&nodes);
-        let r = rv.execute(entry).unwrap();
-        let mut pv = WatchVm::new(&nodes);
-        let p = pv.execute(entry).unwrap();
-        assert_f64_same_value(p, r, "looped audio sequence result");
-
-        // Scheduled play and stop records must agree on clip, start and end time.
-        let ref_sched = rv.effects.iter().find_map(|e| match e {
-            RefEffect::LoopedPlay {
-                clip_id,
-                start_time: Some(t),
-                ..
-            } => Some((*clip_id, *t)),
-            _ => None,
-        });
-        let prod_sched = pv
-            .scheduled_looped_effects
-            .first()
-            .map(|e| (e.clip_id as f64, e.start_time));
-        assert_eq!(prod_sched, ref_sched, "scheduled looped play");
-        let ref_stop_end = rv.effects.iter().find_map(|e| match e {
-            RefEffect::LoopedStop {
-                end_time: Some(t), ..
-            } => Some(*t),
-            _ => None,
-        });
-        let prod_stop_end = pv.scheduled_looped_effect_stops.first().map(|e| e.end_time);
-        assert_eq!(prod_stop_end, ref_stop_end, "scheduled looped stop");
-
-        // Immediate play/stop: identifiers compared by first appearance.
-        let ref_ids: Vec<i64> = rv
-            .effects
-            .iter()
-            .filter_map(|e| match e {
-                RefEffect::LoopedPlay {
-                    instance_id,
-                    start_time: None,
-                    ..
-                } => Some(*instance_id),
-                _ => None,
-            })
-            .collect();
-        let prod_ids: Vec<i64> = pv
-            .audio_events
-            .iter()
-            .filter_map(|e| match e {
-                AudioEffectEvent::StartLoop { instance_id, .. } => Some(*instance_id),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(normalise_ids(&ref_ids), normalise_ids(&prod_ids));
-    }
-
-    #[test]
-    fn differential_particle_effect_records_match_watchvm() {
-        // Production consistency check: WatchVm agreement is not independent evidence.
-        let mut spawn_vals = vec![7.0];
-        spawn_vals.extend_from_slice(&CORNERS);
-        spawn_vals.extend_from_slice(&[2.5, 0.0]);
-        let (nodes, entry) = call_graph("SpawnParticleEffect", &spawn_vals);
-        let mut rv = RefVm::new(&nodes);
-        let mut pv = WatchVm::new(&nodes);
-        let r = rv.execute(entry);
-        let p = pv.execute(entry);
-        match (r, p) {
-            (Ok(rv_out), Ok(pv_out)) => {
-                assert_eq!(rv_out, 1.0);
-                assert_eq!(pv_out.fract(), 0.0);
-            }
-            (r, p) => panic!("SpawnParticleEffect outcome differs: ref {r:?}, prod {p:?}"),
-        }
-        let prod_corners = match pv.particle_events.first() {
-            Some(ParticleEffectEvent::Spawn(inst)) => {
-                assert_eq!(inst.effect_id, 7);
-                assert_eq!(inst.duration, 2.5);
-                assert!(!inst.is_looped);
-                inst.corners
-            }
-            other => panic!("expected a particle spawn event, got {other:?}"),
-        };
-        let ref_corners = match rv.effects.first() {
-            Some(RefEffect::ParticleSpawn { corners, .. }) => *corners,
-            other => panic!("expected a RefVm particle spawn, got {other:?}"),
-        };
-        assert_eq!(prod_corners, ref_corners, "BL/TL/TR/BR corner order");
     }
 }

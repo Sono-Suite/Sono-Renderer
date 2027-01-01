@@ -753,31 +753,31 @@ fn effect_and_query_calls_return_documented_values_and_arity() {
 }
 
 #[test]
-fn looped_and_particle_instance_identifiers_are_unique_per_kind() {
-    // Official (accessed 2026-12-27): PlayLooped, PlayLoopedScheduled and SpawnParticleEffect
-    // return "a unique identifier" of the instance. Uniqueness is stated per call kind; the
-    // official pages say nothing about identifiers shared between kinds, so only distinctness
-    // within each kind is asserted. The origin of the values is not specified.
+fn looped_and_particle_instance_identifiers() {
+    // Sonolus 1.1.5 Watch (compatibility research): PlayLooped starts nothing and yields 0.
+    // A scheduled loop or particle of a loaded resource yields 1 plus a random fraction, so
+    // successive calls differ.
     let mut g = Graph::new();
     let a3 = g.val(3.0);
-    let p1 = g.call("PlayLooped", &[a3]);
-    let a4 = g.val(4.0);
+    let looped = g.call("PlayLooped", &[a3]);
     let t10 = g.val(10.0);
-    let p2 = g.call("PlayLoopedScheduled", &[a4, t10]);
-    let p3 = g.call("PlayLooped", &[a3]);
+    let scheduled = g.call("PlayLoopedScheduled", &[a3, t10]);
     let sp_vals: [f64; 11] = [5.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 0.0];
     let sp_ids: Vec<usize> = sp_vals.iter().map(|&v| g.val(v)).collect();
-    let s1 = g.call("SpawnParticleEffect", &sp_ids);
-    let s2 = g.call("SpawnParticleEffect", &sp_ids);
+    let particle = g.call("SpawnParticleEffect", &sp_ids);
     let mut vm = RefVm::new(&g.nodes);
-    let looped_a = vm.execute(p1).unwrap();
-    let looped_b = vm.execute(p2).unwrap();
-    let looped_c = vm.execute(p3).unwrap();
-    assert!(
-        looped_a != looped_b && looped_b != looped_c && looped_a != looped_c,
-        "looped ids {looped_a}, {looped_b}, {looped_c} must differ"
-    );
-    let particle_a = vm.execute(s1).unwrap();
-    let particle_b = vm.execute(s2).unwrap();
-    assert_ne!(particle_a, particle_b, "particle ids must differ");
+    vm.effect_clips.insert(3);
+    vm.particle_effects.insert(5);
+    assert_eq!(vm.execute(looped), Ok(0.0));
+    let ids: Vec<f64> = [scheduled, scheduled, particle, particle]
+        .into_iter()
+        .map(|entry| vm.execute(entry).unwrap())
+        .collect();
+    for (index, id) in ids.iter().enumerate() {
+        assert!((1.0..=2.0).contains(id), "instance id {id}");
+        assert!(
+            !ids[..index].contains(id),
+            "instance ids {ids:?} must differ"
+        );
+    }
 }

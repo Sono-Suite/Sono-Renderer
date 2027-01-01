@@ -118,6 +118,18 @@ const SCANNED_MODULES: &[(&str, &str)] = &[
         "tests/reference_vm/oracle_matrix_probe.rs",
         include_str!("oracle_matrix_probe.rs"),
     ),
+    (
+        "tests/reference_vm/control_flow_compat.rs",
+        include_str!("control_flow_compat.rs"),
+    ),
+    (
+        "tests/reference_vm/memory_compat.rs",
+        include_str!("memory_compat.rs"),
+    ),
+    (
+        "tests/reference_vm/numeric_compat.rs",
+        include_str!("numeric_compat.rs"),
+    ),
 ];
 
 /// Comparison modules in `tests/reference_vm/` that call production backends by

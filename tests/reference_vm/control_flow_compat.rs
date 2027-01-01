@@ -1,0 +1,147 @@
+//! Adversarial control-flow expectations for the Sonolus 1.1.5 Testing VM, from compatibility
+//! research. Expected values are stated literally and never taken from production code.
+
+use super::*;
+
+/// Runs `entry` on a fresh Testing VM and returns the result bits with slot 0 of block 10000.
+fn run(g: &Graph, entry: usize) -> (u64, f64) {
+    let mut vm = RefVm::new(&g.nodes);
+    let value = vm.execute(entry).expect("RefVm must succeed");
+    let slot = vm.memory.get(&(TEMP_BLOCK, 0)).copied().unwrap_or(0.0);
+    (value.to_bits(), slot)
+}
+
+fn bits(v: f64) -> u64 {
+    v.to_bits()
+}
+
+/// `-0.0` computed by the graph, so that it is not a literal.
+fn negative_zero(g: &mut Graph) -> usize {
+    let zero = g.val(0.0);
+    g.call("Negate", &[zero])
+}
+
+/// Writes `value` to slot 0 of block 10000.
+fn mark(g: &mut Graph, value: f64) -> usize {
+    let block = g.val(10000.0);
+    let slot = g.val(0.0);
+    let v = g.val(value);
+    g.call("Set", &[block, slot, v])
+}
+
+#[test]
+fn and_or_yield_the_deciding_operand_value() {
+    let mut g = Graph::new();
+    let nz = negative_zero(&mut g);
+    let pz = g.val(0.0);
+    let one = g.val(1.0);
+    let and_first = g.call("And", &[nz, one]);
+    let and_last = g.call("And", &[one, nz]);
+    let or_all_zero = g.call("Or", &[pz, nz]);
+    let or_hit = g.call("Or", &[nz, one]);
+    assert_eq!(run(&g, and_first).0, bits(-0.0));
+    assert_eq!(run(&g, and_last).0, bits(-0.0));
+    assert_eq!(run(&g, or_all_zero).0, bits(-0.0));
+    assert_eq!(run(&g, or_hit).0, bits(1.0));
+}
+
+#[test]
+fn and_or_treat_nan_as_true_and_skip_later_operands() {
+    let mut g = Graph::new();
+    let zero = g.val(0.0);
+    let nan = g.call("Divide", &[zero, zero]);
+    let five = g.val(5.0);
+    let written = mark(&mut g, 9.0);
+    let and_nan = g.call("And", &[nan, five]);
+    let and_stops = g.call("And", &[zero, written]);
+    let or_stops = g.call("Or", &[five, written]);
+    assert_eq!(run(&g, and_nan).0, bits(5.0));
+    assert_eq!(run(&g, and_stops), (bits(0.0), 0.0));
+    assert_eq!(run(&g, or_stops), (bits(5.0), 0.0));
+}
+
+#[test]
+fn loops_yield_the_zero_condition_value() {
+    let mut g = Graph::new();
+    let nz = negative_zero(&mut g);
+    let body = mark(&mut g, 3.0);
+    let while_n = g.call("While", &[nz, body]);
+    let do_while = g.call("DoWhile", &[body, nz]);
+    assert_eq!(run(&g, while_n), (bits(-0.0), 0.0));
+    assert_eq!(run(&g, do_while), (bits(-0.0), 3.0));
+}
+
+#[test]
+fn break_counts_blocks_only_and_ignores_out_of_range_counts() {
+    // Each case is Block(Execute(Break(count, 5), 7)): 5 when the Block is left, else 7.
+    for (count, expected) in [
+        (1.0, 5.0),
+        (1.9, 5.0),
+        (0.9, 7.0),
+        (0.0, 7.0),
+        (-1.0, 7.0),
+        (2.0, 7.0),
+        (1.0e20, 7.0),
+    ] {
+        let mut g = Graph::new();
+        let c = g.val(count);
+        let five = g.val(5.0);
+        let seven = g.val(7.0);
+        let brk = g.call("Break", &[c, five]);
+        let seq = g.call("Execute", &[brk, seven]);
+        let block = g.call("Block", &[seq]);
+        assert_eq!(run(&g, block).0, bits(expected), "count {count}");
+    }
+}
+
+#[test]
+fn break_ignores_nan_and_infinite_counts() {
+    for numerator in [0.0, 1.0, -1.0] {
+        let mut g = Graph::new();
+        let n = g.val(numerator);
+        let zero = g.val(0.0);
+        let count = g.call("Divide", &[n, zero]);
+        let five = g.val(5.0);
+        let seven = g.val(7.0);
+        let brk = g.call("Break", &[count, five]);
+        let seq = g.call("Execute", &[brk, seven]);
+        let block = g.call("Block", &[seq]);
+        assert_eq!(run(&g, block).0, bits(7.0), "numerator {numerator}");
+    }
+}
+
+#[test]
+fn break_evaluates_count_before_value_even_when_ignored() {
+    let mut g = Graph::new();
+    let count = mark(&mut g, 0.0);
+    let value = mark(&mut g, 4.0);
+    let brk = g.call("Break", &[count, value]);
+    assert_eq!(run(&g, brk), (bits(4.0), 4.0));
+}
+
+#[test]
+fn requests_a_stage_may_not_make_are_dropped_after_their_operands_run() {
+    let mut g = Graph::new();
+    let store = mark(&mut g, 4.0);
+    let time = g.val(1.0);
+    let distance = g.val(0.0);
+    let sound = g.call("PlayScheduled", &[store, time, distance]);
+    let spawn = g.call("Spawn", &[time]);
+    for (entry, stage, recorded) in [
+        (sound, RefStage::Preprocess, true),
+        (sound, RefStage::UpdateSpawn, false),
+        (spawn, RefStage::Preprocess, true),
+        (spawn, RefStage::UpdateSequential, false),
+    ] {
+        let mut vm = RefVm::new(&g.nodes).with_lifecycle_stage(stage);
+        assert_eq!(vm.execute(entry), Ok(0.0));
+        let requested = vm
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, RefEffect::Play { .. } | RefEffect::Spawn { .. }));
+        assert_eq!(requested, recorded, "{stage:?}");
+        if entry == sound {
+            assert_eq!(vm.memory.get(&(TEMP_BLOCK, 0)), Some(&4.0), "{stage:?}");
+        }
+    }
+}

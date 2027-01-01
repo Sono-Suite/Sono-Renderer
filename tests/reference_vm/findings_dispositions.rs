@@ -72,7 +72,12 @@ fn ease_case(
 
 /// Interpreter mismatches that are known and not yet corrected (finding, case).
 /// Empty means the interpreter agrees with every executable expectation.
-const KNOWN_INTERPRETER_DISCREPANCIES: &[(&str, &str)] = &[];
+const KNOWN_INTERPRETER_DISCREPANCIES: &[(&str, &str)] = &[
+    // Production reads the old value before the value operand runs; 1.1.5 reads it after.
+    ("B4-DV5", "set_add_reads_old_value_after_value_operand"),
+    // Production errors on a Break with no enclosing Block; 1.1.5 ignores it.
+    ("B6-BR", "break_leaves_the_enclosing_block_not_the_loop"),
+];
 
 /// Findings whose divergent backend cannot run from this crate. Recorded with the
 /// reason; these are not evidence that the backend is correct or incorrect.
@@ -370,10 +375,10 @@ pub(super) fn cases() -> Vec<Case> {
             &[(10000, 7, 10.0)],
             15.0,
         ),
-        // B4-DV5: the compound operation reads the old value before the value operand runs.
+        // B4-DV5: the value operand runs before the compound operation reads the old value.
         case(
             "B4-DV5",
-            "set_add_reads_old_value_before_value_operand",
+            "set_add_reads_old_value_after_value_operand",
             |g| {
                 let b = g.val(10000.0);
                 let s = g.val(1.0);
@@ -384,7 +389,7 @@ pub(super) fn cases() -> Vec<Case> {
                 g.call("SetAdd", &[b, s, inner])
             },
             &[(10000, 1, 3.0)],
-            13.0,
+            20.0,
         ),
         // B5-DV3: JumpLoop repeats through the selected branches and returns the last branch result.
         case(
@@ -411,11 +416,11 @@ pub(super) fn cases() -> Vec<Case> {
             &[],
             0.0,
         ),
-        // B6-BR: While and DoWhile are Break levels, so Break(1) leaves the loop and the
-        // enclosing Block continues.
+        // B6-BR: only Block is a Break level in 1.1.5, so Break(1) inside a loop leaves the
+        // enclosing Block.
         case(
             "B6-BR",
-            "break_leaves_a_loop_before_the_enclosing_block",
+            "break_leaves_the_enclosing_block_not_the_loop",
             |g| {
                 let one = g.val(1.0);
                 let five = g.val(5.0);
@@ -427,7 +432,7 @@ pub(super) fn cases() -> Vec<Case> {
                 g.call("Block", &[body])
             },
             &[],
-            7.0,
+            5.0,
         ),
         // B5-DV5: SwitchInteger selects a branch only when the discriminant equals its
         // integer index. 1.5 equals no integer, so the result is 0 (not branch 1).
