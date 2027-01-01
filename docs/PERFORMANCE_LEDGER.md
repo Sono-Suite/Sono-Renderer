@@ -267,3 +267,25 @@ first. P1 and P5 are UI and GPU paths outside `src/runtime*` and `src/sono_gcc*`
 Decision: nothing was changed in this pass, and no candidate met the bar
 (reproducible gain above noise with identical draw hashes). Next step for P2:
 count generic fallbacks in a throwaway instrumented build, then decide.
+
+## Watch evaluation alignment with Sonolus 1.1.5 (2027-01-01)
+
+Baseline `de6aec07`, current port branch, release builds with cargo 1.99.0,
+`render-video` 60 s at 640x360, `--no-mv --profile --profile-frames`, 5 alternating
+runs per build and mode. Per-frame Watch ms, median of runs, first frame excluded:
+
+| Chart | Interpreter before / after | Sono-GCC before / after |
+| --- | --- | --- |
+| DisplayHolic (10 runs) | 4.02 / 3.79 | 3.47 / 3.40 |
+| bike | 9.92 / 9.50 | 5.73 / 5.58 |
+| exorcist | 4.27 / 4.12 | 2.77 / 2.63 |
+| Signal | 2.05 / 1.96 | 1.52 / 1.58 |
+| DisplayHolic Dense x10 | 31.08 / 30.20 | 25.43 / 25.38 |
+| Horizon dreamer | 0.30 / 0.29 | 0.26 / 0.26 |
+
+Compile times are unchanged. Verdict: pass, no reproducible slowdown. The first
+DisplayHolic pass of 5 runs showed Sono-GCC +5% (3.57 / 3.76), not reproduced in
+10 runs. Interpreter and Sono-GCC frames are identical to each other. Frames differ
+from the baseline on 5 of 6 charts: lossless renders show 27 to 126 of 720 frames
+differing, worst frame 72.6 dB PSNR (a few pixels), as expected from the corrected
+binary32 arithmetic. Not covered: the browser build and GPU paths.
