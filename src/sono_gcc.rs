@@ -147,6 +147,32 @@ fn callback_roots(watch: &WatchData) -> Vec<usize> {
         .collect()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Makes the next compilation on this thread panic.
+    static PANIC_IN_COMPILER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A compiler defect must not end the render: turn a panic while compiling into
+/// an error, on which the caller stays on the interpreter.
+fn guard_panics<T>(compile: impl FnOnce() -> Result<T>) -> Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        #[cfg(test)]
+        if PANIC_IN_COMPILER.take() {
+            panic!("forced compiler panic");
+        }
+        compile()
+    }))
+    .unwrap_or_else(|panic| {
+        let message = panic
+            .downcast_ref::<&str>()
+            .map(|message| (*message).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        Err(anyhow::anyhow!("the compiler panicked: {message}"))
+    })
+}
+
 fn graph_key(nodes: &[EngineNode], roots: &[usize]) -> Result<String> {
     let mut hasher = Sha1::new();
     hasher.update(compiler_identity().0);
@@ -192,7 +218,7 @@ impl SonoGccProgram {
             .count() as u64;
         let compiled_operations = reachable.iter().filter(|&&node| coverage[node]).count() as u64;
         Ok(Self {
-            native: NativeProgram::compile(&module)?,
+            native: guard_panics(|| NativeProgram::compile(&module))?,
             callbacks: module.report.compiled_callbacks,
             compiled_operations,
             eligible_operations: operations,

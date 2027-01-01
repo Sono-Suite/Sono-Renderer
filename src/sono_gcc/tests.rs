@@ -521,3 +521,19 @@ fn repeated_precompiles_share_one_program() {
     assert_eq!(first.cache_key, second.cache_key);
     assert_eq!(first.compiled_operations, second.compiled_operations);
 }
+
+#[test]
+fn a_compiler_panic_leaves_the_runtime_on_the_interpreter() {
+    let watch = watch_data(0x5eed_0003);
+    let level: crate::formats::LevelData = serde_json::from_value(json!({"entities":[]})).unwrap();
+    let mut runtime = crate::watch_runtime::WatchRuntime::new(&watch, &level).unwrap();
+    PANIC_IN_COMPILER.set(true);
+    runtime.set_execution_mode(WatchExecutionMode::SonoGcc);
+    let status = runtime.execution_mode_status();
+    assert!(
+        status.contains("falling back to Sono VM: the compiler panicked: forced compiler panic"),
+        "{status}"
+    );
+    // The process cache is still usable: the same graph compiles afterwards.
+    assert_eq!(precompile(&watch).unwrap().cache_hit, CacheHit::None);
+}
