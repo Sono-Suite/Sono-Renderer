@@ -21,8 +21,6 @@
 //!   the mapping from `p`/`q` to a point, no rule for how `n` subdivides an edge, and
 //!   no meaning for `z1..z4` or `a` beyond their labels. The reference records the
 //!   operands and does not evaluate a curve. This is the exact remaining uncertainty.
-//! - The optional `z2..z4` group. ASSUMPTION: only the required count and the full
-//!   count are accepted, as the Draw policy does. Partial counts fail closed.
 //! - The meaning of the `time` argument of `AddLifeScheduled`, and the behaviour
 //!   when it is called outside `preprocess`. The official page states the
 //!   restriction. The reference accepts the call only in the `Preprocess` stage and

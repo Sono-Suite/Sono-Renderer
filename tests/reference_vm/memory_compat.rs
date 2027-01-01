@@ -204,3 +204,40 @@ fn stack_addresses_outside_the_block_read_zero_and_ignore_writes() {
     );
     assert_eq!(popped, 0.0);
 }
+
+#[test]
+fn stack_pointer_setters_yield_their_operand() {
+    for (func, getter) in [
+        ("StackSetPointer", "StackGetPointer"),
+        ("StackSetFramePointer", "StackGetFramePointer"),
+    ] {
+        let mut g = Graph::new();
+        let operand = g.val(3.7);
+        let set = g.call(func, &[operand]);
+        let get = g.call(getter, &[]);
+        let mut vm = RefVm::new(&g.nodes);
+        assert_eq!(vm.execute(set), Ok(f64::from(3.7_f32)), "{func}");
+        assert_eq!(vm.execute(get), Ok(3.0), "{getter}");
+    }
+}
+
+#[test]
+fn copy_end_and_source_offset_wrap_in_32_bits() {
+    // destinationIndex + count = -1 + i32::MIN wraps to i32::MAX, so the copy still runs to
+    // the end of the block: slot n takes source slot n + 1.
+    let (_, memory) = run(
+        |g| {
+            let from = call(g, "Set", &[10000.0, 1.0, 7.0]);
+            let copy = call(g, "Copy", &[10000.0, 0.0, 10000.0, -1.0, -2_147_483_648.0]);
+            g.call("Execute", &[from, copy])
+        },
+        &[],
+    );
+    let written: Vec<usize> = memory
+        .iter()
+        .filter(|(_, value)| *value == 7.0)
+        .map(|(cell, _)| *cell)
+        .collect();
+    // Slot 0 takes the 7 from slot 1; slot 1 then takes the empty slot 2.
+    assert_eq!(written, vec![0]);
+}

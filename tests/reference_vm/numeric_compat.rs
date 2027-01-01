@@ -122,7 +122,7 @@ fn stream_queries_with_nan_duplicate_keys_and_single_precision() {
     let between = g.call("StreamGetValue", &[id, one]);
     let mut vm = RefVm::new(&g.nodes);
     vm.host_streams
-        .insert(1, vec![(0.0, 0.0), (2.0, 10.0), (2.0, 20.0), (3.0, 0.0)]);
+        .insert(1, vec![(0.0, 0.0), (2.0, 10.0), (2.0, 20.0), (3.0, 99.0)]);
     assert_eq!(vm.execute(value_nan), Ok(0.0));
     assert_eq!(vm.execute(next_nan), Ok(0.0));
     assert_eq!(vm.execute(duplicate), Ok(20.0));
@@ -136,4 +136,79 @@ fn stream_queries_with_nan_duplicate_keys_and_single_precision() {
     let mut timed = RefVm::new(&g.nodes);
     timed.bpm_changes = vm.bpm_changes.clone();
     assert_eq!(timed.execute(time), Ok(f64::from(2.0_f32 / 3.0)));
+}
+
+/// A graph whose node `entry` is `func` applied to literal operands; NaN and the infinities
+/// are computed in the graph, since a literal cannot hold them.
+fn single(func: &str, operands: &[f64]) -> (Vec<EngineNode>, usize) {
+    let mut g = Graph::new();
+    let ids: Vec<usize> = operands
+        .iter()
+        .map(|&value| {
+            if value.is_finite() {
+                return g.val(value);
+            }
+            let num = g.val(if value.is_nan() { 0.0 } else { value.signum() });
+            let den = g.val(0.0);
+            g.call("Divide", &[num, den])
+        })
+        .collect();
+    let entry = g.call(func, &ids);
+    (g.nodes, entry)
+}
+
+#[test]
+fn nan_time_and_beat_queries_find_no_change() {
+    for (func, expected) in [
+        ("BeatToBPM", 0.0),
+        ("BeatToStartingBeat", 0.0),
+        ("BeatToStartingTime", 0.0),
+        ("TimeToTimeScale", 1.0),
+        ("TimeToStartingTime", 0.0),
+        ("TimeToStartingScaledTime", 0.0),
+    ] {
+        let (nodes, entry) = single(func, &[NAN]);
+        let mut vm = RefVm::new(&nodes);
+        vm.bpm_changes = vec![(0.0, 120.0), (4.0, 60.0)];
+        vm.timescale_changes = vec![(0.0, 1.0), (2.0, 0.5)];
+        assert_eq!(vm.execute(entry), Ok(expected), "{func}");
+    }
+}
+
+#[test]
+fn resource_and_stream_ids_match_by_exact_value() {
+    for (id, expected) in [(3.0, 1.0), (3.5, 0.0), (-3.0, 0.0), (NAN, 0.0), (INF, 0.0)] {
+        let (nodes, entry) = single("HasEffectClip", &[id]);
+        let mut vm = RefVm::new(&nodes);
+        vm.effect_clips.insert(3);
+        assert_eq!(vm.execute(entry), Ok(expected), "id {id}");
+    }
+    let (nodes, entry) = single("HasSkinSprite", &[-0.0]);
+    let mut vm = RefVm::new(&nodes);
+    vm.skin_sprites.insert(0);
+    assert_eq!(vm.execute(entry), Ok(1.0));
+    // A fractional clip plays nothing and draws no random number.
+    let (nodes, entry) = single("PlayLoopedScheduled", &[3.5, 1.0]);
+    let mut vm = RefVm::new(&nodes);
+    vm.effect_clips.insert(3);
+    assert_eq!(vm.execute(entry), Ok(0.0));
+    assert_eq!(vm.random_state, random::TEST_FIXTURE_STATE);
+    for id in [1.5, NAN, INF] {
+        let (nodes, entry) = single("StreamGetValue", &[id, 0.0]);
+        let mut vm = RefVm::new(&nodes);
+        vm.host_streams.insert(1, vec![(0.0, 5.0)]);
+        assert_eq!(vm.execute(entry), Ok(0.0), "id {id}");
+    }
+}
+
+#[test]
+fn random_takes_reversed_and_non_finite_bounds() {
+    // State 0x8000_0000 gives the unit sample 0.5.
+    for (lo, hi, expected) in [(5.0, 2.0, 3.5), (0.0, INF, INF)] {
+        let (nodes, entry) = single("Random", &[lo, hi]);
+        let mut vm = RefVm::new(&nodes);
+        vm.random_state = 0x8000_0000;
+        assert_eq!(vm.execute(entry), Ok(expected), "Random({lo}, {hi})");
+        assert_eq!(vm.random_state, 0x8008_4000);
+    }
 }

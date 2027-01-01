@@ -155,3 +155,36 @@ fn debug_pause_arguments_never_run() {
     assert_eq!(vm.execute(entry), Ok(0.0));
     assert_eq!(vm.memory.get(&(TEMP_BLOCK, 0)), None);
 }
+
+#[test]
+fn spawn_ignores_ids_that_name_no_archetype() {
+    for (id, count, spawned) in [
+        (0.0, None, true),
+        (-1.0, None, false),
+        (1.5, None, false),
+        (3e9, None, false),
+        (2.0, Some(3), true),
+        (3.0, Some(3), false),
+    ] {
+        let mut g = Graph::new();
+        let id_node = g.val(id);
+        let entry = g.call("Spawn", &[id_node]);
+        let mut vm = RefVm::new(&g.nodes);
+        vm.archetype_count = count;
+        assert_eq!(vm.execute(entry), Ok(0.0), "Spawn({id})");
+        assert_eq!(!vm.effects.is_empty(), spawned, "Spawn({id})");
+    }
+}
+
+#[test]
+fn debug_calls_need_debug_mode() {
+    let mut g = Graph::new();
+    let value = g.val(1.0);
+    let log = g.call("DebugLog", &[value]);
+    let pause = g.call("DebugPause", &[]);
+    let entry = g.call("Execute", &[log, pause]);
+    let mut vm = RefVm::new(&g.nodes);
+    vm.debug_enabled = false;
+    assert_eq!(vm.execute(entry), Ok(0.0));
+    assert!(vm.effects.is_empty());
+}

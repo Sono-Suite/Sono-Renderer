@@ -6,11 +6,8 @@
 //! endpoints and neighbouring keys, documented).
 //!
 //! Not written, with the reason recorded in the finding record:
-//! - RC-B6-01 (generator step on min == max): the official equality branch is not
-//!   established. Expectation not fixed.
-//! - RC-B6-05 (RandomInteger +Inf): blocked on an unresolved contested behaviour.
-//! - RC-B6-06 and RC-B6-08 (before-first-change not-found values): supported by
-//!   compatibility research only as E-claims pending re-verification.
+//! - RC-B6-01, RC-B6-05, RC-B6-06 and RC-B6-08: since established by compatibility
+//!   research and covered in `random.rs` and `time_beat.rs`.
 //! - RC-B6-11 (host bridge step count): the host implementation is not in the repository.
 //! - RC-B6-12 (negative-time scaled time): the time anchor at 0 is an unestablished assumption.
 //!

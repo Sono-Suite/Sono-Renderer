@@ -76,9 +76,15 @@ pub(super) fn eval_stream(vm: &mut RefVm<'_>, index: usize, func: &str) -> Resul
     let count = vm.nodes[index].args.len();
     require_arity(func, count, 2)?;
     let args = vm.eval_all_args(index)?;
-    let id = to_i64(args[0])?;
+    // 1.1.5 looks the id up by exact Single value: a fractional or non-finite id names no
+    // stream, without an error.
+    let id = f64::from(args[0] as f32);
     let key = args[1];
-    let entries = vm.host_streams.get(&id).cloned().unwrap_or_default();
+    let entries = Some(id)
+        .filter(|id| id.fract() == 0.0)
+        .and_then(|id| vm.host_streams.get(&(id as i64)))
+        .cloned()
+        .unwrap_or_default();
     match func {
         "StreamHas" => Ok(if stream_has(&entries, key) { 1.0 } else { 0.0 }),
         "StreamGetValue" => Ok(stream_get_value(&entries, key)),

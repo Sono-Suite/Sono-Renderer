@@ -185,6 +185,10 @@ pub(crate) struct RefVm<'a> {
     pub(crate) skin_sprites: BTreeSet<u32>,
     pub(crate) effect_clips: BTreeSet<u32>,
     pub(crate) particle_effects: BTreeSet<u32>,
+    /// Number of archetypes of the level; `None` sets no upper bound on `Spawn` ids.
+    pub(crate) archetype_count: Option<u32>,
+    /// Whether `DebugLog` and `DebugPause` act. On by default so tests can observe them.
+    pub(crate) debug_enabled: bool,
     /// xorshift32 state for Random/RandomInteger (ASSUMED initial state).
     pub(crate) random_state: u32,
     /// Host-provided BPM changes as (beat, bpm), sorted by beat.
@@ -211,6 +215,8 @@ impl<'a> RefVm<'a> {
             skin_sprites: BTreeSet::new(),
             effect_clips: BTreeSet::new(),
             particle_effects: BTreeSet::new(),
+            archetype_count: None,
+            debug_enabled: true,
             random_state: random::TEST_FIXTURE_STATE,
             bpm_changes: Vec::new(),
             timescale_changes: Vec::new(),
@@ -470,33 +476,35 @@ impl<'a> RefVm<'a> {
     fn copy_mem(&mut self, operands: &[f64]) -> Result<(), String> {
         let source = map_block(operands[0]);
         let destination = map_block(operands[2]);
-        let source_index = i64::from(to_index(operands[1]));
-        let destination_index = i64::from(to_index(operands[3]));
-        let count = i64::from(to_index(operands[4]));
+        let source_index = to_index(operands[1]);
+        let destination_index = to_index(operands[3]);
+        let count = to_index(operands[4]);
         let Some(block) = destination.filter(|block| self.write_permitted(*block)) else {
             return Ok(());
         };
-        let len = fixed_block_len(block).map_or(i64::MAX, |len| len as i64);
+        // 1.1.5: the end, the copy direction and the source address use 32-bit arithmetic,
+        // so `destinationIndex + count` and `sourceIndex - destinationIndex` wrap.
+        let len = fixed_block_len(block).map_or(i32::MAX, |len| len as i32);
         let start = destination_index.max(0);
-        let end = destination_index.saturating_add(count).min(len);
-        if end <= start {
+        let end = destination_index.wrapping_add(count).min(len);
+        let delta = source_index.wrapping_sub(destination_index);
+        // The direction compares the two indices themselves. Forwards needs `start < end`;
+        // backwards starts at the wrapped `end - 1`.
+        let forwards = source_index > destination_index;
+        let last = end.wrapping_sub(1);
+        if (forwards && start >= end) || (!forwards && last < start) {
             return Ok(());
         }
-        if end - start > MAX_COPY {
+        let last = if forwards { end - 1 } else { last };
+        let slots = i64::from(last) - i64::from(start) + 1;
+        if slots > MAX_COPY {
             return Err(format!(
-                "Copy of {} slots exceeds the Testing VM limit",
-                end - start
+                "Copy of {slots} slots exceeds the Testing VM limit"
             ));
         }
-        let delta = source_index - destination_index;
-        for step in 0..end - start {
-            let slot = if delta > 0 {
-                start + step
-            } else {
-                end - 1 - step
-            };
-            let from = i32::try_from(slot + delta).ok();
-            let value = self.read_mem(from.and_then(|from| cell(source, from)));
+        for step in 0..slots as i32 {
+            let slot = if forwards { start + step } else { last - step };
+            let value = self.read_mem(cell(source, slot.wrapping_add(delta)));
             self.write_mem(Some((block, slot as usize)), value);
         }
         Ok(())
@@ -1001,25 +1009,28 @@ impl<'a> RefVm<'a> {
             "DebugLog" => {
                 require_arity(func, count, 1)?;
                 let value = self.eval_arg(index, 0)?;
-                self.effects.push(RefEffect::DebugLog { value });
+                // 1.1.5: the log is recorded only in debug mode.
+                if self.debug_enabled {
+                    self.effects.push(RefEffect::DebugLog { value });
+                }
                 0.0
             }
             "DebugPause" => {
                 // 1.1.5 never evaluates its arguments, so they do not run.
-                self.effects.push(RefEffect::DebugPause);
+                if self.debug_enabled {
+                    self.effects.push(RefEffect::DebugPause);
+                }
                 0.0
             }
             "HasSkinSprite" | "HasEffectClip" | "HasParticleEffect" => {
                 require_arity(func, count, 1)?;
-                let id = to_i64(self.eval_arg(index, 0)?)?;
-                let ok = match u32::try_from(id) {
-                    Ok(id) => match func {
-                        "HasSkinSprite" => self.skin_sprites.contains(&id),
-                        "HasEffectClip" => self.effect_clips.contains(&id),
-                        _ => self.particle_effects.contains(&id),
-                    },
-                    Err(_) => false,
+                let id = self.eval_arg(index, 0)?;
+                let loaded = match func {
+                    "HasSkinSprite" => &self.skin_sprites,
+                    "HasEffectClip" => &self.effect_clips,
+                    _ => &self.particle_effects,
                 };
+                let ok = resource_loaded(loaded, id);
                 if ok {
                     1.0
                 } else {
@@ -1079,13 +1090,16 @@ impl<'a> RefVm<'a> {
                     return Err("Spawn requires at least an archetype id".to_owned());
                 }
                 let args = self.eval_all_args(index)?;
-                self.request(
-                    HostGate::Spawn,
-                    RefEffect::Spawn {
-                        archetype_id: args[0],
-                        data: args[1..].to_vec(),
-                    },
-                );
+                // 1.1.5: an id that names no archetype spawns nothing, without an error.
+                if can_spawn(args[0], self.archetype_count) {
+                    self.request(
+                        HostGate::Spawn,
+                        RefEffect::Spawn {
+                            archetype_id: args[0],
+                            data: args[1..].to_vec(),
+                        },
+                    );
+                }
                 0.0
             }
 
@@ -1175,9 +1189,10 @@ impl<'a> RefVm<'a> {
             }
             "StackSetPointer" => {
                 require_arity(func, count, 1)?;
-                let ptr = to_index(self.eval_arg(index, 0)?);
-                self.set_stack_pointer(ptr);
-                0.0
+                // 1.1.5: the operand stays as the result; only the stored pointer is truncated.
+                let value = self.eval_arg(index, 0)?;
+                self.set_stack_pointer(to_index(value));
+                f32_boundary(value)
             }
             "StackGetFramePointer" => {
                 require_arity(func, count, 0)?;
@@ -1185,9 +1200,10 @@ impl<'a> RefVm<'a> {
             }
             "StackSetFramePointer" => {
                 require_arity(func, count, 1)?;
-                let fp = to_index(self.eval_arg(index, 0)?);
-                self.set_stack_frame_pointer(fp);
-                0.0
+                // 1.1.5: the operand stays as the result; only the stored pointer is truncated.
+                let value = self.eval_arg(index, 0)?;
+                self.set_stack_frame_pointer(to_index(value));
+                f32_boundary(value)
             }
 
             // ---------------- Random, time/beat, streams, loops, particles (VM-1 P2-P5) ----------------

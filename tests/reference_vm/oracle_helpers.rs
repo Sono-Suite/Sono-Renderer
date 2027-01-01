@@ -206,6 +206,20 @@ pub(crate) fn require_arity(func: &str, got: usize, expected: usize) -> Result<(
     Ok(())
 }
 
+/// 1.1.5 looks resource ids up by exact Single value, so a fractional or non-finite id
+/// names nothing and -0.0 names id 0.
+pub(crate) fn resource_loaded(ids: &BTreeSet<u32>, id: f64) -> bool {
+    let id = f64::from(id as f32);
+    id >= 0.0 && id <= f64::from(u32::MAX) && id.fract() == 0.0 && ids.contains(&(id as u32))
+}
+
+/// 1.1.5 `CanSpawn`: a whole, non-negative 32-bit id below the archetype count.
+pub(crate) fn can_spawn(id: f64, archetype_count: Option<u32>) -> bool {
+    let id = id as f32;
+    let whole = id >= 0.0 && id < i32::MAX as f32 && id.fract() == 0.0;
+    whole && archetype_count.is_none_or(|count| (id as u32) < count)
+}
+
 pub(crate) fn to_i64(value: f64) -> Result<i64, String> {
     if !value.is_finite()
         || value.fract() != 0.0

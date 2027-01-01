@@ -79,14 +79,14 @@ Status legend:
 | Memory copy (1) | `Copy` | Differential (partly-assumed) | Operands truncate; the destination range is clipped to writable slots and overlaps copy like a move. Source slots outside the block read 0 (unverified). |
 | Judgment (2) | `Judge`, `JudgeSimple` | Verified (independent, compatibility research) | Returns `1.0` (Perfect), `2.0` (Great), `3.0` (Good), `0.0` (Miss). Windows are inclusive; see the matrix for evidence and limits. |
 | Easing (36) | `Ease{In,Out,InOut,OutIn}{Sine,Quad,Cubic,Quart,Quint,Expo,Circ,Back,Elastic}` | Compatibility research; libm agreement unverified | Inputs clamp to [0, 1] (NaN 1); curves are evaluated in binary32. `InOutBack` has no 1.525 factor and `InOutElastic` uses the 10.75 phase. |
-| Stack (14; pointer setter return values are unresolved, see Known Limitations) | `StackInit`, `StackEnter`, `StackLeave`, `StackGrow`, `StackPush`, `StackPop`, `StackGet`, `StackSet`, `StackGetFrame`, `StackSetFrame`, `StackGetPointer`, `StackSetPointer`, `StackGetFramePointer`, `StackSetFramePointer` | Differential (partly-assumed); layout v1.1.4-derived | Pointers and offsets truncate like indices; an address outside the 4096 slots reads 0 and ignores writes. Logical indices -1 and -2 reach the pointer slots. |
+| Stack (14) | `StackInit`, `StackEnter`, `StackLeave`, `StackGrow`, `StackPush`, `StackPop`, `StackGet`, `StackSet`, `StackGetFrame`, `StackSetFrame`, `StackGetPointer`, `StackSetPointer`, `StackGetFramePointer`, `StackSetFramePointer` | Differential (partly-assumed); layout v1.1.4-derived | Pointers and offsets truncate like indices; an address outside the 4096 slots reads 0 and ignores writes. Logical indices -1 and -2 reach the pointer slots. The pointer setters yield their operand unchanged. |
 | Watch no-ops (2) | `StreamSet`, `ExportValue` | Differential (partly-assumed) | Evaluate all operands for side effects and return `0.0` (1.1.5 compatibility research). |
 | Debug & queries (5) | `DebugLog`, `DebugPause`, `HasSkinSprite`, `HasEffectClip`, `HasParticleEffect` | Differential (partly-assumed) | Recorded in `RefEffect`; default `WatchVm` has empty resource sets. `DebugPause` arguments never run. |
 | External effects (4) | `Draw`, `Play`, `PlayScheduled`, `Spawn` | Documented | An immediate `Play` does nothing in Watch. A request the stage may not make (render, audio, particle, spawn, life) is dropped after its operands run. |
 | Enforced block permissions & checkpoints | `RefStage` write table + `checkpoint()`/`restore()` | Documented | Tested in `ref_vm_enforced_memory_policy_and_checkpoint_restore`; public `WatchVm` does not expose lifecycle-stage setter directly. |
 | Random (2) | `Random`, `RandomInteger` | Documented (partly-assumed) | `tests/reference_vm/random.rs`. The official Random page says inclusive, but the 1.1.5 construction is half-open (see Known Limitations); the 1.1.5 mantissa and multiply-high mappings are established from compatibility research; the seed is not established. Sequences are not compared. |
 | Time/beat (8) | `BeatToTime`, `BeatToStartingTime`, `BeatToBPM`, `BeatToStartingBeat`, `TimeToScaledTime`, `TimeToStartingScaledTime`, `TimeToStartingTime`, `TimeToTimeScale` | Documented (partly-assumed) | `tests/reference_vm/time_beat.rs`. Binary32 results; no active change gives BPM 0 (so `BeatToTime` divides by zero), scale 1. A host BPM factor is unverified. |
-| Streams (4) and JumpLoop | `StreamHas`, `StreamGetValue`, `StreamGetPreviousKey`, `StreamGetNextKey`, `JumpLoop` | Documented (partly-assumed) | `tests/reference_vm/streams_loops.rs`. NaN queries, duplicate keys (last wins) and binary32 interpolation. Stream tables are host-injected; non-integer ids are unverified. |
+| Streams (4) and JumpLoop | `StreamHas`, `StreamGetValue`, `StreamGetPreviousKey`, `StreamGetNextKey`, `JumpLoop` | Documented (partly-assumed) | `tests/reference_vm/streams_loops.rs`. NaN queries, duplicate keys (last wins) and binary32 interpolation. Stream tables are host-injected; a non-integer id names no stream. |
 | Loop audio and particle effects (7) | `PlayLooped`, `PlayLoopedScheduled`, `StopLooped`, `StopLoopedScheduled`, `SpawnParticleEffect`, `MoveParticleEffect`, `DestroyParticleEffect` | Documented (partly-assumed) | `PlayLooped`/`StopLooped` do nothing. A scheduled loop or particle of a loaded resource yields 1 plus a random fraction from the `Random` state; otherwise 0. |
 | Draw (1, optional z2-z4) | `Draw` | Documented (partly-assumed) | At least 11 operands; missing z2-z4 are 0 and operands after the 14th never run. |
 | Curved draws (6) | `DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT` | Documented (partly-assumed) | `tests/reference_vm/curved_and_scheduled.rs`. Operands beyond the required minimum are padded with 0 or ignored, as for `Draw`. Geometry is not evaluated. |
@@ -214,9 +214,8 @@ contending with another build's target directory, pass
   (official pages, accessed 2026-12-27). RefVm does this, and so does the native interpreter
   (`src/runtime.rs`, re-checked 2026-12-28; the earlier "returns 0" finding is resolved for the
   interpreter). Compiled-graph and Sono-GCC returns were not re-checked in this review.
-  **Open:** the pages for `StackSetPointer` and `StackSetFramePointer` say they return the pointer,
-  while compatibility research records that they push nothing. RefVm and the interpreter both return
-  `0` for these two; no test asserts either value.
+  `StackSetPointer` and `StackSetFramePointer` yield their operand (compatibility research,
+  2027-01-01); the interpreter and compiled graph still return `0`.
 - **Compiler constant folding disagreements (`sonolus.js-compiler`):** where its folding of
   `Round`, `Sign`, `Min`/`Max`, `Not` or `Clamp` differs from 1.1.5, RefVm follows the
   application. `Lerp` uses another formula there (`x*(1-s)+y*s`).
@@ -238,10 +237,8 @@ contending with another build's target directory, pass
 - **`Random` sample (resolved 2026-12-27):** both `Random` and `RandomInteger`
   use the pre-step state word; RefVm previously used the post-step word. No clamp in
   the low-level path; production's clamp is a no-op for Single bounds (not changed).
-- **Random reversed and non-finite bounds (2026-12-28):** RefVm returns an error for these. That is an
-  unspecified policy, not an official or 1.1.5 result, and it is no longer asserted by any test
-  (`tests/reference_vm/random.rs`); the WatchVm error check was a production-consistency assertion
-  and was removed. The 1.1.5 `Random` helper was not shown to contain a bounds check.
+- **Random reversed and non-finite bounds:** `Random` has no bounds check (compatibility research,
+  2027-01-01): the formula applies and the generator advances.
 - **Random sequences:** not compared with any oracle. The 1.1.5 seed comes from
   the engine random source, so no fixed reference sequence is established.
 - **Draw optional depths:** absent z2-z4 are 0 (compatibility research).
@@ -386,6 +383,7 @@ versions and regression coverage.
 | 2027-01-01 | `Power`, `Min`, `Max`, `Clamp`, clamped ratios, `RemapClamped`, `Round`, `Radian`, `Degree`, all easing | 1.1.5 | Owner-authorized. Compatibility research: edge values and binary32 evaluation. | `numeric_compat.rs`, `easing_interior.rs` |
 | 2027-01-01 | Stream queries, time and beat conversions, `DebugPause` | 1.1.5 | Owner-authorized. Compatibility research: edge queries, precision, unrun arguments. | `numeric_compat.rs`, `time_beat.rs`, `control_flow_compat.rs` |
 | 2027-01-01 | `Draw`, curved draws, `Play`, looped audio, particle spawn, scheduled life, stage-gated requests | 1.1.5 | Owner-authorized. Compatibility research: operand handling, no-ops, instance ids. | `effects.rs`, `curved_and_scheduled.rs`, `control_flow_compat.rs` |
+| 2027-01-01 | Stack pointer setters, `Copy`, `Spawn`, resource and stream ids, `Random`, particle loop flag, debug calls | 1.1.5 | Owner-authorized. Compatibility research: second independent review; operand results, 32-bit wrapping and silent handling of ids that name nothing. | `memory_compat.rs`, `numeric_compat.rs`, `control_flow_compat.rs` |
 
 The production backends do not yet conform to every change above. The
 `differential_*` comparisons that fail, and the recorded known discrepancies in

@@ -284,6 +284,7 @@ fn backend_matrix_literal_tables_on_every_reachable_backend() {
 ///   production errors.
 /// - `easing-binary32`: 1.1.5 evaluates easing curves in binary32.
 /// - `ignored-arguments`: 1.1.5 never runs DebugPause arguments; production errors.
+/// - `setter-result`: 1.1.5 stack pointer setters yield their operand; production yields 0.
 /// - `numeric-edge`: 1.1.5 rounds halves to even and resolves NaN ratios to a bound.
 const KNOWN_ARITY_DISCREPANCIES: &[(&str, &str)] = &[
     ("TimeToScaledTime", "no-configured-map"),
@@ -294,6 +295,15 @@ const KNOWN_ARITY_DISCREPANCIES: &[(&str, &str)] = &[
     ("Spawn", "non-integer-id"),
     ("StopLooped", "non-integer-id"),
     ("StopLoopedScheduled", "non-integer-id"),
+    ("HasEffectClip", "non-integer-id"),
+    ("HasParticleEffect", "non-integer-id"),
+    ("HasSkinSprite", "non-integer-id"),
+    ("StreamGetNextKey", "non-integer-id"),
+    ("StreamGetPreviousKey", "non-integer-id"),
+    ("StreamGetValue", "non-integer-id"),
+    ("StreamHas", "non-integer-id"),
+    ("StackSetFramePointer", "setter-result"),
+    ("StackSetPointer", "setter-result"),
     ("Break", "outside-block"),
     ("Copy", "non-exact-address"),
     ("DecrementPost", "non-exact-address"),

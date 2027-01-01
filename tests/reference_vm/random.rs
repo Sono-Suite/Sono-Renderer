@@ -33,10 +33,8 @@
 //! - `RandomInteger` has no empty-range check in 1.1.5 (the span is a wrapping
 //!   32-bit difference) and the integer result is converted to Single.
 //!
-//! UNSPECIFIED (not asserted by any test):
-//! - `Random` with non-finite or reversed bounds. RefVm returns an error as an
-//!   unspecified policy; no 1.1.5 check is established and no test asserts this
-//!   error or any production agreement with it.
+//! - `Random` has no bounds check either: reversed and non-finite bounds go through the
+//!   same formula and the generator advances.
 
 use super::*;
 
@@ -95,12 +93,7 @@ pub(super) fn eval(vm: &mut RefVm<'_>, index: usize, func: &str) -> Result<f64, 
     let (lo, hi) = (args[0], args[1]);
     match func {
         "Random" => {
-            if !lo.is_finite() || !hi.is_finite() {
-                return Err(format!("Random bounds must be finite, got {lo}, {hi}"));
-            }
-            if lo > hi {
-                return Err(format!("Random bounds reversed: {lo} > {hi}"));
-            }
+            // 1.1.5 checks nothing: reversed and non-finite bounds go through the formula.
             // Single-precision evaluation, operand order as in the 1.1.5 semantics:
             // span = max - min; result = span * u + min.
             let (lo32, hi32) = (lo as f32, hi as f32);
@@ -190,8 +183,7 @@ mod tests {
             let entry = g.call("Random", &vals);
             assert!(RefVm::new(&g.nodes).execute(entry).is_err());
         }
-        // Reversed and non-finite bounds are not asserted: no 1.1.5 evidence establishes
-        // their result, and the error RefVm returns for them is an unspecified policy.
+        // Reversed and non-finite bounds: see `numeric_compat.rs`.
     }
 
     #[test]

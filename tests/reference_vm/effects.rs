@@ -20,8 +20,8 @@
 //!   clip or effect is not loaded. Otherwise the instance identifier is a random value in
 //!   `[1, 2)` drawn from the same generator as `Random`, which advances it.
 //!
-//! NOT MODELLED: whether the host accepts the request in the current callback, and how a
-//! non-integer clip or effect id is matched (truncated here).
+//! Requests are dropped in callbacks the host does not accept them in (`host_accepts`), and
+//! clip and effect ids are matched by exact value.
 
 use super::*;
 
@@ -32,11 +32,6 @@ fn corners_from(values: &[f64]) -> [[f64; 2]; 4] {
         [values[4], values[5]],
         [values[6], values[7]],
     ]
-}
-
-/// Whether the host has the resource `id`.
-fn loaded(ids: &BTreeSet<u32>, id: f64) -> bool {
-    ids.contains(&(id as u32))
 }
 
 /// Dispatch for the four looped-audio host calls.
@@ -50,7 +45,7 @@ pub(super) fn eval_looped(vm: &mut RefVm<'_>, index: usize, func: &str) -> Resul
         "PlayLoopedScheduled" => {
             require_arity(func, vm.nodes[index].args.len(), 2)?;
             let args = vm.eval_all_args(index)?;
-            if !vm.host_accepts(HostGate::Audio) || !loaded(&vm.effect_clips, args[0]) {
+            if !vm.host_accepts(HostGate::Audio) || !resource_loaded(&vm.effect_clips, args[0]) {
                 return Ok(0.0);
             }
             let instance_id = random::instance_id(vm);
@@ -87,7 +82,8 @@ pub(super) fn eval_particle(vm: &mut RefVm<'_>, index: usize, func: &str) -> Res
         "SpawnParticleEffect" => {
             require_arity(func, count, 11)?;
             let a = vm.eval_all_args(index)?;
-            if !vm.host_accepts(HostGate::Particle) || !loaded(&vm.particle_effects, a[0]) {
+            if !vm.host_accepts(HostGate::Particle) || !resource_loaded(&vm.particle_effects, a[0])
+            {
                 return Ok(0.0);
             }
             let instance_id = random::instance_id(vm);
@@ -96,7 +92,8 @@ pub(super) fn eval_particle(vm: &mut RefVm<'_>, index: usize, func: &str) -> Res
                 effect_id: a[0],
                 corners: corners_from(&a[1..9]),
                 duration: a[9],
-                looped: a[10],
+                // 1.1.5: any non-zero operand, including NaN, loops.
+                looped: if a[10] != 0.0 { 1.0 } else { 0.0 },
             });
             Ok(instance_id)
         }
