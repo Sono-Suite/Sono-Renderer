@@ -22,6 +22,17 @@ report it and stop.
 **Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
 v1.7.0, v1.8.0, then maintenance (v1.4.0 split in two, owner, 2026-12-29). Maintenance starts after v1.8.0. VM work is in v1.3.0. None starts without a new owner instruction.
 
+## v1.3.8 in progress (2027-01-01)
+
+Sono-GCC is rebuilt on Cranelift (`src/runtime/native_jit.rs`) and needs no Rust
+toolchain (NF-24, NF-25). The owner approved adding Wasmtime; Cranelift, the
+code generator inside it, was used directly instead, because Wasmtime guests run
+in separate memory and its prototype was only 5 to 12% faster than the
+interpreter. Compiled functions must come from one memory region
+(`ArenaMemoryProvider`): the default allocator panicked on a full engine.
+Small tests did not reach that, so render a full chart with `--vm sono-gcc`
+after changing the compiler. Next: CI on `dev`, merge, release, verify.
+
 ## v1.3.7 published and verified (2026-12-31)
 
 Tag `v1.3.7` at `790b4b26` (release run 53019672745): the web preview works as a

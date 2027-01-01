@@ -1,6 +1,6 @@
 {
   "spec_target": "Sonolus 1.1.5",
-  "generated_by": "docs/vm-conformance-matrix.json reconciled 2026-12-27 from executed RefVm probe (tests/reference_vm_oracle.rs matrix_probe_refvm_execution_status_matches_matrix), executed Sono-GCC eligibility probe (tests/vm_matrix_routing.rs), source-read WASM JIT and compiled-graph route tables, and wiki.sonolus.com function pages",
+  "generated_by": "docs/vm-conformance-matrix.json reconciled 2026-12-27 from executed RefVm probe (tests/reference_vm_oracle.rs matrix_probe_refvm_execution_status_matches_matrix), executed Sono-GCC compiled-form probe (tests/vm_matrix_routing.rs, Cranelift back end, 2027-01-01), source-read WASM JIT and compiled-graph route tables, and wiki.sonolus.com function pages",
   "counts": {
     "official_inventory": 191,
     "experimental": 91
@@ -87,7 +87,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:71"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -167,6 +167,7 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:396",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
+        0,
         1,
         2,
         3,
@@ -183,7 +184,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:35"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -217,9 +218,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-not.json (official contract as recorded there)",
@@ -248,13 +247,28 @@
         0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:507",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:95",
-        "src/sono_gcc/cfg_emitter.rs:191"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:746",
       "compiled_graph_route": "direct",
@@ -284,7 +298,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "audited 2026-12-27: src/runtime/tests/math_ops.rs / tests/reference_vm_oracle.rs: values from Rust std f64 (the host libm), not the official libm; expectations are mathematical references.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
@@ -327,27 +343,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14
-      ],
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:72"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:511",
       "compiled_graph_route": "direct",
@@ -385,7 +386,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "audited 2026-12-27: src/runtime/tests/math_ops.rs / tests/reference_vm_oracle.rs: values from Rust std f64 (the host libm), not the official libm; expectations are mathematical references.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
@@ -428,27 +431,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14
-      ],
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:72"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:511",
       "compiled_graph_route": "direct",
@@ -486,7 +474,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "audited 2026-12-27: src/runtime/tests/math_ops.rs / tests/reference_vm_oracle.rs: values from Rust std f64 (the host libm), not the official libm; expectations are mathematical references.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
@@ -529,27 +519,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14
-      ],
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:71"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:511",
       "compiled_graph_route": "direct",
@@ -587,7 +562,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-arctan2.json (official contract as recorded there)",
@@ -616,14 +593,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:571",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        2
-      ],
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:47"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:511",
       "compiled_graph_route": "direct",
@@ -696,7 +671,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:96"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -771,7 +746,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:97"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
@@ -843,7 +818,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:98"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -919,7 +894,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:99"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -961,9 +936,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-control-flow.json, watch-execute-family.json, watch-switch-family.json, watch-while.json, watch-block-break.json"
@@ -991,12 +964,27 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:639",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:100"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:760",
       "compiled_graph_route": "direct",
@@ -1059,7 +1047,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:101"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "direct",
@@ -1150,7 +1138,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:71"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -1213,10 +1201,21 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:430",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:53"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -1248,9 +1247,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-get-*.json, watch-counter-*.json, watch-copy.json, watch-pointed-mutations.json"
@@ -1278,12 +1275,23 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:938",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:102"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:678",
       "compiled_graph_route": "generic-fallback",
@@ -1374,7 +1382,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:71"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -1413,7 +1421,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "audited 2026-12-27: src/runtime/tests/math_ops.rs / tests/reference_vm_oracle.rs: values from Rust std f64 (the host libm), not the official libm; expectations are mathematical references.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
@@ -1456,27 +1466,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14
-      ],
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:73"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:511",
       "compiled_graph_route": "generic-fallback",
@@ -1551,7 +1546,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:103"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -1624,7 +1619,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:104"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -1663,7 +1658,8 @@
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "WASM literal not found by search; verify.",
       "coverage_gap": [
-        "WASM JIT absent"
+        "WASM JIT absent",
+        "sono_gcc absent"
       ],
       "evidence": "partly-assumed",
       "evidence_sources": [
@@ -1693,27 +1689,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:536",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14
-      ],
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:72"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
       "compiled_graph_route": "generic-fallback",
@@ -1750,9 +1731,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-get-*.json, watch-counter-*.json, watch-copy.json, watch-pointed-mutations.json"
@@ -1780,12 +1759,26 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:836",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:105"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:796",
       "compiled_graph_route": "direct",
@@ -1848,7 +1841,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:106"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
@@ -1879,9 +1872,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-get-*.json, watch-counter-*.json, watch-copy.json, watch-pointed-mutations.json"
@@ -1909,12 +1900,24 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:877",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:107"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:800",
       "compiled_graph_route": "generic-fallback",
@@ -1944,9 +1947,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-get-*.json, watch-counter-*.json, watch-copy.json, watch-pointed-mutations.json"
@@ -1974,13 +1975,26 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:835",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:108",
-        "src/sono_gcc/cfg_emitter.rs:403"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:795",
       "compiled_graph_route": "direct",
@@ -2043,7 +2057,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:109"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
@@ -2074,9 +2088,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-get-*.json, watch-counter-*.json, watch-copy.json, watch-pointed-mutations.json"
@@ -2104,12 +2116,24 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:876",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:110"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:799",
       "compiled_graph_route": "generic-fallback",
@@ -2172,7 +2196,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:111"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -2247,6 +2271,7 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:399",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
+        0,
         1,
         2,
         3,
@@ -2263,7 +2288,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:35"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -2295,9 +2320,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-control-flow.json, watch-execute-family.json, watch-switch-family.json, watch-while.json, watch-block-break.json"
@@ -2324,12 +2347,26 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:624",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:112"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:759",
       "compiled_graph_route": "direct",
@@ -2359,9 +2396,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "official Draw/Play/Spawn pages as recorded in maintainer research record (not published) and watch-audio-functions.json",
@@ -2390,12 +2425,15 @@
         13
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1002",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:113"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        11,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:478",
       "compiled_graph_route": "direct",
@@ -2472,7 +2510,9 @@
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -2549,7 +2589,9 @@
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -2626,7 +2668,9 @@
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -2703,7 +2747,9 @@
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -2779,7 +2825,9 @@
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -2856,7 +2904,9 @@
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -2955,7 +3005,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:41"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -2991,9 +3041,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-control-flow.json, watch-execute-family.json, watch-switch-family.json, watch-while.json, watch-block-break.json"
@@ -3020,13 +3068,28 @@
       ],
       "testing_vm_rejected_arities": [],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:579",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:114",
-        "src/sono_gcc/cfg_emitter.rs:154"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:749",
       "compiled_graph_route": "direct",
@@ -3055,9 +3118,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-control-flow.json, watch-execute-family.json, watch-switch-family.json, watch-while.json, watch-block-break.json"
@@ -3084,13 +3145,28 @@
       ],
       "testing_vm_rejected_arities": [],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:589",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:115",
-        "src/sono_gcc/cfg_emitter.rs:150"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:750",
       "compiled_graph_route": "direct",
@@ -3164,7 +3240,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:965",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -3262,7 +3340,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:71"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -3353,7 +3431,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:72"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -3390,9 +3468,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-get-*.json, watch-counter-*.json, watch-copy.json, watch-pointed-mutations.json"
@@ -3420,13 +3496,26 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:727",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:116",
-        "src/sono_gcc/cfg_emitter.rs:991"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:763",
       "compiled_graph_route": "direct",
@@ -3489,7 +3578,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:117"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -3522,9 +3611,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-get-*.json, watch-counter-*.json, watch-copy.json, watch-pointed-mutations.json"
@@ -3552,12 +3639,24 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:736",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:118"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:768",
       "compiled_graph_route": "direct",
@@ -3647,7 +3746,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:41"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -3741,7 +3840,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:41"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -3807,7 +3906,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:119"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -3881,7 +3980,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:120"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -3955,7 +4054,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:121"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -3999,9 +4098,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-control-flow.json, watch-execute-family.json, watch-switch-family.json, watch-while.json, watch-block-break.json"
@@ -4029,12 +4126,26 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:595",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:122"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:752",
       "compiled_graph_route": "direct",
@@ -4065,9 +4176,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-get-*.json, watch-counter-*.json, watch-copy.json, watch-pointed-mutations.json"
@@ -4095,13 +4204,26 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:834",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:123",
-        "src/sono_gcc/cfg_emitter.rs:403"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:794",
       "compiled_graph_route": "direct",
@@ -4164,7 +4286,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:124"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
@@ -4195,9 +4317,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-get-*.json, watch-counter-*.json, watch-copy.json, watch-pointed-mutations.json"
@@ -4225,12 +4345,24 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:875",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:125"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:798",
       "compiled_graph_route": "generic-fallback",
@@ -4260,9 +4392,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-get-*.json, watch-counter-*.json, watch-copy.json, watch-pointed-mutations.json"
@@ -4290,13 +4420,26 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:833",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:126",
-        "src/sono_gcc/cfg_emitter.rs:403"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:793",
       "compiled_graph_route": "direct",
@@ -4359,7 +4502,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:127"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
@@ -4390,9 +4533,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-get-*.json, watch-counter-*.json, watch-copy.json, watch-pointed-mutations.json"
@@ -4420,12 +4561,24 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:874",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:128"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:797",
       "compiled_graph_route": "generic-fallback",
@@ -4502,7 +4655,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:906",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -4578,7 +4733,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:906",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -4609,9 +4766,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: branch-selection contract from pinned page; unmatched, fractional, NaN and infinite selectors return 0 without running another branch; Break interaction follows Execute convention (ASSUMPTION)",
       "notes": "Evidence class note (2026-12-27): the 0 for fractional and non-finite selectors is a convention shared with production; the row stays partly-assumed under the matrix legend and is not production-derived (docs/REFERENCE_VM.md). RefVm implemented (VM-1 P4). Differential vs WatchVm passes for nested branches and fractional selector.",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "official Engine Specs jump-loop: branch 0 first, result selects next branch, last branch result returned, 0 if none (watch-jump-loop.json)",
@@ -4642,12 +4797,28 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1164",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:129"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:757",
       "compiled_graph_route": "direct",
@@ -4709,10 +4880,21 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:442",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:59"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -4775,10 +4957,21 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:442",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:59"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -4873,7 +5066,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:41"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -4965,7 +5158,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:41"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -5043,7 +5236,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:71"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -5107,10 +5300,24 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:424",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:47"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -5174,10 +5381,24 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:418",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:47"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -5242,6 +5463,7 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:401",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
+        0,
         1,
         2,
         3,
@@ -5258,7 +5480,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:35"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -5323,7 +5545,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:130"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -5409,6 +5631,7 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:398",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
+        0,
         1,
         2,
         3,
@@ -5425,7 +5648,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:35"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -5516,7 +5739,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:71"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -5607,7 +5830,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:71"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -5699,7 +5922,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:41"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -5733,9 +5956,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-not.json (official contract as recorded there)",
@@ -5764,13 +5985,28 @@
         0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:520",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:131",
-        "src/sono_gcc/cfg_emitter.rs:207"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:747",
       "compiled_graph_route": "direct",
@@ -5833,7 +6069,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:132"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -5907,7 +6143,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:133"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -5982,7 +6218,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:134"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -6055,7 +6291,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:135"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -6128,6 +6364,7 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:400",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
+        0,
         1,
         2,
         3,
@@ -6144,7 +6381,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:35"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -6175,7 +6412,8 @@
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "WASM literal not found by search; verify.",
       "coverage_gap": [
-        "WASM JIT absent"
+        "WASM JIT absent",
+        "sono_gcc absent"
       ],
       "evidence": "partly-assumed",
       "evidence_sources": [
@@ -6205,27 +6443,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14
-      ],
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:72"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
       "compiled_graph_route": "generic-fallback",
@@ -6295,6 +6518,7 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:409",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
+        0,
         1,
         2,
         3,
@@ -6311,7 +6535,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:35"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -6375,10 +6599,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:464",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        5
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:65"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -6441,10 +6674,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:464",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        5
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:65"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -6522,7 +6764,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:492"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -6558,9 +6800,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "v1.1.5 denied-write = silent skip returning value; RefVm now silently skips denied writes (updated 2026-12-27); production already matched 1.1.5",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: a write outside the writable range is skipped and the value is returned, so a denied write is a silent skip (supporting evidence not public)",
@@ -6589,12 +6829,25 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:357",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:136"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:769",
       "compiled_graph_route": "direct",
@@ -6627,9 +6880,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -6658,13 +6909,25 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:358",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:137",
-        "src/sono_gcc/cfg_emitter.rs:366"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:777",
       "compiled_graph_route": "direct",
@@ -6728,8 +6991,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:138",
-        "src/sono_gcc/cfg_emitter.rs:820"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
@@ -6762,9 +7024,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -6793,13 +7053,23 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:358",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:139",
-        "src/sono_gcc/cfg_emitter.rs:804"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:785",
       "compiled_graph_route": "direct",
@@ -6829,9 +7099,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -6860,13 +7128,25 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:361",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:140",
-        "src/sono_gcc/cfg_emitter.rs:366"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:780",
       "compiled_graph_route": "direct",
@@ -6938,7 +7218,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:141"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
@@ -6979,9 +7259,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -7010,12 +7288,23 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:361",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:142"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:788",
       "compiled_graph_route": "direct",
@@ -7053,9 +7342,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -7084,13 +7371,25 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:362",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:143",
-        "src/sono_gcc/cfg_emitter.rs:366"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:781",
       "compiled_graph_route": "direct",
@@ -7162,8 +7461,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:144",
-        "src/sono_gcc/cfg_emitter.rs:821"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
@@ -7204,9 +7502,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -7235,13 +7531,23 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:362",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:145",
-        "src/sono_gcc/cfg_emitter.rs:805"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:789",
       "compiled_graph_route": "direct",
@@ -7280,9 +7586,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -7311,13 +7615,25 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:360",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:146",
-        "src/sono_gcc/cfg_emitter.rs:366"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:779",
       "compiled_graph_route": "direct",
@@ -7389,8 +7705,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:147",
-        "src/sono_gcc/cfg_emitter.rs:820"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
@@ -7430,9 +7745,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -7461,13 +7774,23 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:360",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:148",
-        "src/sono_gcc/cfg_emitter.rs:804"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:787",
       "compiled_graph_route": "direct",
@@ -7538,7 +7861,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:149"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -7570,9 +7893,7 @@
       "v114_to_v115": "possibly changed; unverified",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -7601,13 +7922,25 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:364",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:150",
-        "src/sono_gcc/cfg_emitter.rs:979"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:783",
       "compiled_graph_route": "direct",
@@ -7679,7 +8012,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:151"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
@@ -7720,9 +8053,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -7751,12 +8082,23 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:364",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:152"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:791",
       "compiled_graph_route": "direct",
@@ -7795,9 +8137,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -7826,13 +8166,25 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:363",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:153",
-        "src/sono_gcc/cfg_emitter.rs:978"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:782",
       "compiled_graph_route": "direct",
@@ -7904,8 +8256,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:154",
-        "src/sono_gcc/cfg_emitter.rs:821"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
@@ -7946,9 +8297,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -7977,13 +8326,23 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:363",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:155",
-        "src/sono_gcc/cfg_emitter.rs:805"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:790",
       "compiled_graph_route": "direct",
@@ -8022,9 +8381,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -8053,12 +8410,23 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:357",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:156"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:775",
       "compiled_graph_route": "direct",
@@ -8089,9 +8457,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -8120,13 +8486,25 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:359",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:157",
-        "src/sono_gcc/cfg_emitter.rs:366"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:778",
       "compiled_graph_route": "direct",
@@ -8198,8 +8576,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:158",
-        "src/sono_gcc/cfg_emitter.rs:820"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
@@ -8240,9 +8617,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "1.1.5 compatibility research: Set denied-write silent skip",
@@ -8271,13 +8646,23 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:359",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:159",
-        "src/sono_gcc/cfg_emitter.rs:804"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:786",
       "compiled_graph_route": "direct",
@@ -8371,7 +8756,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:72"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -8464,7 +8849,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:72"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -8503,7 +8888,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "audited 2026-12-27: src/runtime/tests/math_ops.rs / tests/reference_vm_oracle.rs: values from Rust std f64 (the host libm), not the official libm; expectations are mathematical references.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
@@ -8546,27 +8933,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14
-      ],
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:73"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:511",
       "compiled_graph_route": "generic-fallback",
@@ -8637,7 +9009,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:160"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -8712,7 +9084,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:161"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -8784,7 +9156,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:162"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -8857,7 +9229,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:163"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -8930,7 +9302,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:164"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -9003,7 +9375,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:165"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -9079,7 +9451,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:166"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -9153,7 +9525,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:167"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -9240,6 +9612,7 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:397",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
+        0,
         1,
         2,
         3,
@@ -9256,7 +9629,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:35"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -9288,9 +9661,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-control-flow.json, watch-execute-family.json, watch-switch-family.json, watch-while.json, watch-block-break.json"
@@ -9318,13 +9689,28 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:668",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:168",
-        "src/sono_gcc/cfg_emitter.rs:433"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:753",
       "compiled_graph_route": "direct",
@@ -9354,9 +9740,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-control-flow.json, watch-execute-family.json, watch-switch-family.json, watch-while.json, watch-block-break.json"
@@ -9384,13 +9768,28 @@
         0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:702",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:169",
-        "src/sono_gcc/cfg_emitter.rs:433"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:755",
       "compiled_graph_route": "direct",
@@ -9466,7 +9865,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:960",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -9505,9 +9906,7 @@
       "v114_to_v115": "possibly changed; unverified",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-control-flow.json, watch-execute-family.json, watch-switch-family.json, watch-while.json, watch-block-break.json"
@@ -9535,13 +9934,27 @@
         1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:712",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:170",
-        "src/sono_gcc/cfg_emitter.rs:437"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:756",
       "compiled_graph_route": "direct",
@@ -9572,9 +9985,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-control-flow.json, watch-execute-family.json, watch-switch-family.json, watch-while.json, watch-block-break.json"
@@ -9602,13 +10013,28 @@
         13
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:682",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:171",
-        "src/sono_gcc/cfg_emitter.rs:433"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:754",
       "compiled_graph_route": "direct",
@@ -9699,7 +10125,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:504"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -9738,7 +10164,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "audited 2026-12-27: src/runtime/tests/math_ops.rs / tests/reference_vm_oracle.rs: values from Rust std f64 (the host libm), not the official libm; expectations are mathematical references.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
@@ -9781,27 +10209,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14
-      ],
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:73"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:511",
       "compiled_graph_route": "generic-fallback",
@@ -9875,7 +10288,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:172"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -9949,7 +10362,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:173"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -10022,7 +10435,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:174"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -10096,7 +10509,7 @@
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:175"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
@@ -10195,7 +10608,7 @@
         14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:72"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -10259,10 +10672,21 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:453",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:53"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -10326,10 +10750,21 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:453",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:53"
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
       "sono_gcc": "direct",
       "wasm_jit_route": "direct",
@@ -10362,9 +10797,7 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
       "notes": "",
-      "coverage_gap": [
-        "sono_gcc absent"
-      ],
+      "coverage_gap": [],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-control-flow.json, watch-execute-family.json, watch-switch-family.json, watch-while.json, watch-block-break.json"
@@ -10391,12 +10824,26 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:604",
-      "sono_gcc_route": "fallback",
-      "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [
-        "src/sono_gcc/codegen.rs:176"
+      "sono_gcc_route": "direct",
+      "sono_gcc_eligible_arities": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
-      "sono_gcc": "fallback",
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
+      "sono_gcc": "direct",
       "wasm_jit_route": "direct",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:758",
       "compiled_graph_route": "direct",
@@ -10461,7 +10908,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1152",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:504",
@@ -10530,7 +10979,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1152",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:505",
@@ -10592,7 +11043,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1060",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -10654,7 +11107,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1066",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -10716,7 +11171,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1077",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -10778,7 +11235,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1086",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -10840,7 +11299,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1093",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -10902,7 +11363,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1101",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -10964,7 +11427,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1108",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -11026,7 +11491,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1118",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -11088,7 +11555,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1108",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -11150,7 +11619,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1118",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -11212,7 +11683,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1130",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -11274,7 +11747,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1134",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -11336,7 +11811,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1140",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -11400,7 +11877,9 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1144",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -11428,7 +11907,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -11457,12 +11938,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:516",
       "compiled_graph_route": "generic-fallback",
@@ -11496,7 +11977,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -11525,12 +12008,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:512",
       "compiled_graph_route": "direct",
@@ -11564,7 +12047,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -11593,12 +12078,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:513",
       "compiled_graph_route": "direct",
@@ -11632,7 +12117,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -11661,12 +12148,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:514",
       "compiled_graph_route": "generic-fallback",
@@ -11700,7 +12187,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -11729,12 +12218,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:515",
       "compiled_graph_route": "generic-fallback",
@@ -11768,7 +12257,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -11797,12 +12288,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:517",
       "compiled_graph_route": "generic-fallback",
@@ -11836,7 +12327,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -11865,12 +12358,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:518",
       "compiled_graph_route": "generic-fallback",
@@ -11904,7 +12397,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -11933,12 +12428,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:519",
       "compiled_graph_route": "generic-fallback",
@@ -11972,7 +12467,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12001,12 +12498,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:520",
       "compiled_graph_route": "generic-fallback",
@@ -12040,7 +12537,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12069,12 +12568,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:516",
       "compiled_graph_route": "generic-fallback",
@@ -12108,7 +12607,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12137,12 +12638,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:512",
       "compiled_graph_route": "direct",
@@ -12176,7 +12677,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12205,12 +12708,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:513",
       "compiled_graph_route": "direct",
@@ -12244,7 +12747,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12273,12 +12778,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:514",
       "compiled_graph_route": "generic-fallback",
@@ -12312,7 +12817,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12341,12 +12848,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:515",
       "compiled_graph_route": "generic-fallback",
@@ -12380,7 +12887,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12409,12 +12918,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:517",
       "compiled_graph_route": "generic-fallback",
@@ -12448,7 +12957,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12477,12 +12988,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:518",
       "compiled_graph_route": "generic-fallback",
@@ -12516,7 +13027,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12545,12 +13058,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:519",
       "compiled_graph_route": "generic-fallback",
@@ -12584,7 +13097,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12613,12 +13128,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:520",
       "compiled_graph_route": "generic-fallback",
@@ -12652,7 +13167,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12681,12 +13198,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:516",
       "compiled_graph_route": "generic-fallback",
@@ -12720,7 +13237,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12749,12 +13268,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:512",
       "compiled_graph_route": "direct",
@@ -12788,7 +13307,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12817,12 +13338,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:513",
       "compiled_graph_route": "direct",
@@ -12856,7 +13377,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12885,12 +13408,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:514",
       "compiled_graph_route": "generic-fallback",
@@ -12924,7 +13447,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -12953,12 +13478,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:515",
       "compiled_graph_route": "generic-fallback",
@@ -12992,7 +13517,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -13021,12 +13548,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:517",
       "compiled_graph_route": "generic-fallback",
@@ -13060,7 +13587,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interior expectations at x=0.25 and 0.75 for In/Out/InOut hand-derived from easings.net closed forms (tests/reference_vm/easing_interior.rs); Testing VM disagrees with them for Sine, Expo and Circ at about 1e-9 to 3e-8 (reported, unresolved); Quad/Cubic/Quart/Quint agree. OutIn, Back and Elastic have no independent expectations.",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -13089,12 +13618,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:518",
       "compiled_graph_route": "generic-fallback",
@@ -13128,7 +13657,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -13157,12 +13688,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:519",
       "compiled_graph_route": "generic-fallback",
@@ -13196,7 +13727,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -13225,12 +13758,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:520",
       "compiled_graph_route": "generic-fallback",
@@ -13264,7 +13797,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -13293,12 +13828,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
       "compiled_graph_route": "generic-fallback",
@@ -13332,7 +13867,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -13361,12 +13898,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
       "compiled_graph_route": "direct",
@@ -13400,7 +13937,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -13429,12 +13968,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
       "compiled_graph_route": "direct",
@@ -13468,7 +14007,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -13497,12 +14038,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
       "compiled_graph_route": "generic-fallback",
@@ -13536,7 +14077,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -13565,12 +14108,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
       "compiled_graph_route": "generic-fallback",
@@ -13604,7 +14147,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -13633,12 +14178,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
       "compiled_graph_route": "generic-fallback",
@@ -13672,7 +14217,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -13701,12 +14248,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
       "compiled_graph_route": "generic-fallback",
@@ -13740,7 +14287,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -13769,12 +14318,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
       "compiled_graph_route": "generic-fallback",
@@ -13808,7 +14357,9 @@
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "no Testing VM expectations",
       "notes": "",
-      "coverage_gap": [],
+      "coverage_gap": [
+        "sono_gcc absent"
+      ],
       "evidence": "partly-assumed",
       "evidence_sources": [
         "artifacts/conformance/watch-easing.json (official Engine Specs curves; not fetched in this step)",
@@ -13837,12 +14388,12 @@
         14
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
-      "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [
-        1
+      "sono_gcc_route": "fallback",
+      "sono_gcc_eligible_arities": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
-      "sono_gcc_source_refs": [],
-      "sono_gcc": "direct",
+      "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
       "compiled_graph_route": "generic-fallback",
@@ -13911,7 +14462,9 @@
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "absent",
       "wasm_jit_source_ref": "absent",
@@ -13955,7 +14508,9 @@
       "testing_vm_source_ref": null,
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:491",
@@ -13991,7 +14546,9 @@
       "testing_vm_source_ref": null,
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
-      "sono_gcc_source_refs": [],
+      "sono_gcc_source_refs": [
+        "web/crates/renderer-core/src/watch_wasm_jit.rs"
+      ],
       "sono_gcc": "fallback",
       "wasm_jit_route": "host-bridge",
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:492",
@@ -15686,8 +16243,8 @@
   ],
   "native_note": "Multi-line match arms and prefix dispatch (Ease*, Increment*/Decrement*) were not captured by the literal-match regex; corrected by hand where noted.",
   "evidence_legend": {
-    "independent": "Expected value fixed by an official contract or by 1.1.5 compatibility research verified against a recorded source, AND asserted by a literal expectation in the repository, not derived from production, from the Testing VM's duplicated algorithm, or from production-behaviour conventions; edge cases covered or listed as limitations. Pure mathematics, Testing VM / production agreement, and differential-only checks do not qualify. Audit 2026-12-27 (docs/VM_CONFORMANCE_AUDIT.md §15): 8 of 30 retained.",
-    "partly-assumed": "Some observable behaviour is evidenced, but a convention, boundary, seed, origin or edge case is an assumption. Entries downgraded on 2026-12-27 (§15) are here when the compatibility research supports the semantics but expectations are differential-only, a libm/return convention is unestablished, or a shared convention was previously production-derived.",
+    "independent": "Expected value fixed by an official contract or by 1.1.5 compatibility research verified against a recorded source, AND asserted by a literal expectation in the repository, not derived from production, from the Testing VM's duplicated algorithm, or from production-behaviour conventions; edge cases covered or listed as limitations. Pure mathematics, Testing VM / production agreement, and differential-only checks do not qualify. Audit 2026-12-27 (docs/VM_CONFORMANCE_AUDIT.md \u00a715): 8 of 30 retained.",
+    "partly-assumed": "Some observable behaviour is evidenced, but a convention, boundary, seed, origin or edge case is an assumption. Entries downgraded on 2026-12-27 (\u00a715) are here when the compatibility research supports the semantics but expectations are differential-only, a libm/return convention is unestablished, or a shared convention was previously production-derived.",
     "production-derived": "Expected value is taken from production behaviour or a convention shared with production; agreement is not conformance evidence."
   },
   "evidence_counts_official_implemented": {

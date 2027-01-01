@@ -152,6 +152,7 @@ the release numbers below follow the new numbering.*
 | v1.3.5 | Patch | Preview waits: seek and resume speed, background loading, sound effect pre-decoding (NF-14, NF-15), desktop preview button (NF-16) |
 | v1.3.6 | Patch | Files load when chosen (NF-17), desktop console windows and interface lag (FIX-41, FIX-42), video seeking (FIX-43), output presets (NF-18) |
 | v1.3.7 | Patch | Reload only changed files (NF-19), video-player preview controls and shortcuts (NF-20), simplified output settings (NF-21), export reuses the loaded preview renderer (NF-22), saved WebM export setting moved to MP4 once (NF-23) |
+| v1.3.8 | Patch | Sono-GCC without a Rust toolchain and faster (NF-24, NF-25), optional web compiled chart logic, compiled-mode fixes (FIX-45 to FIX-50), memory growth stalls (FIX-48) |
 | v1.4.0 | Foundation | Legacy subsystem audit and approved removals, shared job configuration, AUTO-PLAY badge option (NF-06) |
 | v1.5.0 | Reliable rendering | 3.5, 3.4, 3.12, 3.11, 3.14, browser drag-and-drop |
 | v1.5.0 (proposed) | Official-asset switch | NF-05: one opt-in setting to use ProSeka Faithful assets (see "Disabling the official Project SEKAI assets") |

@@ -2307,7 +2307,7 @@ enum EngineJobMessage {
 }
 struct EngineLoaded {
     options: Option<Vec<serde_json::Value>>,
-    nodes: Arc<Vec<crate::watch::EngineNode>>,
+    watch: Arc<crate::watch::WatchData>,
     gcc: Option<std::result::Result<crate::sono_gcc::SonoGccPrecompileReport, String>>,
 }
 #[derive(Clone, Default)]
@@ -2449,7 +2449,7 @@ struct Desktop {
     file_loads: file_load::FileLoads<file_load::FileLoadIntent, file_load::LoadedFile>,
     options_engine: PathBuf,
     options_engine_is_default: bool,
-    loaded_watch: Option<(PathBuf, Arc<Vec<crate::watch::EngineNode>>)>,
+    loaded_watch: Option<(PathBuf, Arc<crate::watch::WatchData>)>,
     gcc_status: GccUiStatus,
     show_gcc_details: bool,
     arbitrary_index: usize,
@@ -6677,9 +6677,9 @@ impl Desktop {
                     .as_array()
                     .cloned()
                     .unwrap_or_default();
-                let nodes = package.watch.nodes.clone();
+                let watch = Arc::new(package.watch);
                 let gcc = if compile_gcc {
-                    let coverage = crate::sono_gcc::inspect_coverage(&nodes);
+                    let coverage = crate::sono_gcc::inspect_coverage(&watch.nodes);
                     let _ = tx.send(EngineJobMessage::CheckingCache {
                         engine: worker_engine.clone(),
                         graph_nodes: coverage.graph_nodes,
@@ -6688,7 +6688,7 @@ impl Desktop {
                     let compile_engine = worker_engine.clone();
                     let progress_tx = tx.clone();
                     Some(
-                        crate::sono_gcc::precompile_with_progress(&nodes, move || {
+                        crate::sono_gcc::precompile_with_progress(&watch, move || {
                             let _ = progress_tx.send(EngineJobMessage::Compiling {
                                 engine: compile_engine,
                                 graph_nodes: coverage.graph_nodes,
@@ -6702,7 +6702,7 @@ impl Desktop {
                 };
                 Ok(EngineLoaded {
                     options: Some(options),
-                    nodes,
+                    watch,
                     gcc,
                 })
             })()
@@ -6715,8 +6715,8 @@ impl Desktop {
         self.engine_job = Some(EngineJob { result: rx, worker });
     }
 
-    fn start_gcc_job(&mut self, engine: PathBuf, nodes: Arc<Vec<crate::watch::EngineNode>>) {
-        let coverage = crate::sono_gcc::inspect_coverage(&nodes);
+    fn start_gcc_job(&mut self, engine: PathBuf, watch: Arc<crate::watch::WatchData>) {
+        let coverage = crate::sono_gcc::inspect_coverage(&watch.nodes);
         self.gcc_status = GccUiStatus::CheckingCache {
             graph_nodes: coverage.graph_nodes,
             eligible_operations: coverage.eligible_operations,
@@ -6731,7 +6731,7 @@ impl Desktop {
             });
             let compile_engine = worker_engine.clone();
             let progress_tx = tx.clone();
-            let result = crate::sono_gcc::precompile_with_progress(&nodes, move || {
+            let result = crate::sono_gcc::precompile_with_progress(&watch, move || {
                 let _ = progress_tx.send(EngineJobMessage::Compiling {
                     engine: compile_engine,
                     graph_nodes: coverage.graph_nodes,
@@ -6741,7 +6741,7 @@ impl Desktop {
             .map_err(|error| format!("{error:#}"))
             .map(|report| EngineLoaded {
                 options: None,
-                nodes,
+                watch,
                 gcc: Some(Ok(report)),
             });
             let _ = tx.send(EngineJobMessage::Complete {
@@ -7158,7 +7158,7 @@ impl Desktop {
                         if let Some(options) = loaded.options {
                             self.options = options;
                         }
-                        self.loaded_watch = Some((engine.clone(), loaded.nodes));
+                        self.loaded_watch = Some((engine.clone(), loaded.watch));
                         if !self.options_engine_is_default {
                             if self.config.execution_mode
                                 == crate::sono_gcc::WatchExecutionMode::SonoGcc
@@ -7170,7 +7170,7 @@ impl Desktop {
                                             graph_nodes: self
                                                 .loaded_watch
                                                 .as_ref()
-                                                .map_or(0, |(_, nodes)| nodes.len()),
+                                                .map_or(0, |(_, watch)| watch.nodes.len()),
                                             diagnostic,
                                         };
                                     }
@@ -7230,7 +7230,7 @@ impl Desktop {
             self.gcc_status = GccUiStatus::Disabled;
         }
         if engine.is_file() && self.engine_job.is_none() {
-            if let Some((loaded_engine, nodes)) = &self.loaded_watch {
+            if let Some((loaded_engine, watch)) = &self.loaded_watch {
                 if *loaded_engine == engine {
                     if wants_gcc
                         && matches!(
@@ -7238,7 +7238,7 @@ impl Desktop {
                             GccUiStatus::Disabled | GccUiStatus::Loading
                         )
                     {
-                        self.start_gcc_job(engine.clone(), nodes.clone());
+                        self.start_gcc_job(engine.clone(), watch.clone());
                     }
                 } else {
                     self.start_engine_job(engine.clone(), wants_gcc);
@@ -13911,7 +13911,7 @@ impl Desktop {
                     ui.label("Uses ordered single-thread Watch execution for compatibility/debugging.");
                 }
                 ui.horizontal(|ui| {
-                    ui.label("Watch execution").on_hover_text("Optimized Interpreter (Recommended) is the default backend. Sono-GCC (Experimental) optionally compiles eligible regions; unsupported regions continue in the interpreter.");
+                    ui.label("Watch execution").on_hover_text("Optimized Interpreter (Recommended) is the default backend. Sono-GCC (Experimental) compiles the chart's callbacks to native code; operations without a compiled form run in the interpreter.");
                     ui.selectable_value(
                         &mut self.config.execution_mode,
                         crate::sono_gcc::WatchExecutionMode::Interpreter,
@@ -16163,10 +16163,10 @@ impl Desktop {
                     eligible_operations,
                 } => (
                     format!(
-                        "Sono-GCC: compiling eligible regions ({graph_nodes} graph nodes; {eligible_operations} eligible operation nodes). Rendering can continue with Sono VM."
+                        "Sono-GCC: compiling callbacks ({graph_nodes} graph nodes; {eligible_operations} eligible operation nodes). Rendering can continue with Sono VM."
                     ),
                     format!(
-                        "Engine: {}\nStatus: rustc compilation in progress\nWatch graph nodes: {graph_nodes}\nStatically eligible operation nodes: {eligible_operations}\nProgress detail: rustc does not expose reliable per-region progress, so no fabricated completed-region counter is shown.\nRender behavior: a render requested while this job is active uses automatic Sono VM fallback.",
+                        "Engine: {}\nStatus: compilation in progress\nWatch graph nodes: {graph_nodes}\nStatically eligible operation nodes: {eligible_operations}\nProgress detail: no per-callback progress is reported.\nRender behavior: a render requested while this job is active uses automatic Sono VM fallback.",
                         self.config.engine.display()
                     ),
                     true,
@@ -16174,7 +16174,7 @@ impl Desktop {
                 ),
                 GccUiStatus::Ready(report) => (
                     format!(
-                        "Sono-GCC ready: {} regions, {} / {} eligible operation nodes compiled ({:?} cache).",
+                        "Sono-GCC ready: {} callbacks, {} / {} eligible operation nodes compiled ({:?} cache).",
                         report.compiled_regions,
                         report.compiled_operations,
                         report.eligible_operations,
@@ -16406,7 +16406,7 @@ fn gcc_report_details(
     status: &str,
 ) -> String {
     format!(
-        "Engine: {}\nCompiler backend/runtime ABI: {:?}\nStatus: {status}\nExact graph/cache key: {}\nWatch graph nodes: {}\nCompiled regions: {}\nCompiled eligible operation nodes: {}\nEligible operation nodes: {}\nCache hit: {:?}\nTimings: lookup {:.3}s, compile {:.3}s, native load {:.3}s, cache write {:.3}s, graph identity {:.3}s, disk validation {:.3}s, metadata reconstruction {:.3}s\nCache persistence warning: {}\nFallback: unsupported and unsafe paths continue through Sono VM.",
+        "Engine: {}\nCompiler backend/runtime ABI: {:?}\nStatus: {status}\nExact graph/cache key: {}\nWatch graph nodes: {}\nCompiled callbacks: {}\nCompiled eligible operation nodes: {}\nEligible operation nodes: {}\nCache hit: {:?}\nTimings: lookup {:.3}s, compile {:.3}s, native load {:.3}s, cache write {:.3}s, graph identity {:.3}s, disk validation {:.3}s, metadata reconstruction {:.3}s\nCache persistence warning: {}\nFallback: unsupported and unsafe paths continue through Sono VM.",
         engine.display(),
         crate::sono_gcc::compiler_identity(),
         report.cache_key,
@@ -18043,7 +18043,7 @@ impl Desktop {
             ("Save and reopen projects", "Render projects save reusable engine, level, resource, and output settings. They are optional; Quick Render can also use direct file selections."),
             ("Navigation and commands", "Use Home and Render a Level for the main render workflow. Jobs & History tracks queued work and completed outputs. More contains Tools, Settings, and Diagnostics. The Command Palette and Keyboard Shortcuts cover commands registered in the default interface."),
             ("Jobs and history", "A render job captures its settings when queued. The queue shows active work; Render History keeps completed and failed render attempts."),
-            ("Advanced renderer settings", "Sono VM / Interpreter is the default and compatibility reference. Sono-GCC is an optional native backend for eligible regions; unsupported regions continue through the VM, and no speedup is promised."),
+            ("Advanced renderer settings", "Sono VM / Interpreter is the default and compatibility reference. Sono-GCC is an optional native backend; operations without a compiled form run in the VM, and no speedup is promised."),
             ("Gameplay presentation", "Gameplay UI profiles customize the rendered Sonolus HUD. Program Preview renders still frames through the production renderer."),
             ("Command line", "The direct command form is: renderer render-video <engine.zip> <resources.scp> <level.json.gz> <music-file> <output.mp4> --start-time 0 --duration 10 --fps 60 --width 1920 --height 1080. Use renderer render-video --help for current options."),
         ];

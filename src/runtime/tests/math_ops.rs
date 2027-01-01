@@ -2742,33 +2742,18 @@ mod literal_expectation_tests {
 
     #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
     fn sono_gcc_outcomes(batch: &Batch, nodes: &[EngineNode]) -> Option<Vec<Outcome>> {
-        let program = match crate::sono_gcc::SonoGccProgram::compile(nodes) {
-            Ok((program, _, _, _)) => Arc::new(program),
-            Err(err) => {
-                let msg = format!("{err:#}");
-                if cfg!(not(windows))
-                    || msg.contains("only on Windows")
-                    || msg.contains("not found")
-                    || msg.contains("No such file")
-                    || msg.contains("cannot find")
-                    || msg.contains("no compilable Watch regions")
-                {
-                    report_skip(
-                        "literal expectations: sono_gcc_outcomes",
-                        &format!("sono_gcc unsupported on this host ({msg})"),
-                    );
-                    return None;
-                }
-                panic!("SonoGccProgram::compile failed unexpectedly: {msg}");
-            }
-        };
+        let program = Arc::new(
+            crate::sono_gcc::SonoGccProgram::compile_roots(nodes, &batch.roots)
+                .expect("Sono-GCC needs no toolchain, so compiling must succeed"),
+        );
+        let graph = crate::runtime::CompiledWatchGraph::compile(nodes);
         Some(
             batch
                 .roots
                 .iter()
                 .map(|&root| {
                     let mut vm = WatchVm::new(nodes);
-                    vm.compiled_graph = None;
+                    vm.compiled_graph = Some(&graph);
                     vm.set_sono_gcc_program(Some(Arc::clone(&program)));
                     batch.prepare(&mut vm);
                     vm.execute(root).map_err(|e| format!("{e:#}"))

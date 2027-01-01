@@ -186,10 +186,7 @@ pub fn remove(id: &str) -> Result<CacheOperationReport> {
 }
 
 pub fn rebuild(id: &str) -> Result<crate::sono_gcc::SonoGccPrecompileReport> {
-    let (store, key) = parse_entry_id(id)?;
-    let nodes = crate::sono_gcc::load_cached_watch_graph(store, key)?;
-    remove(id)?;
-    crate::sono_gcc::precompile(&nodes)
+    bail!("cache entry {id:?} cannot be rebuilt: compiled programs are no longer stored on disk")
 }
 
 /// Remove all inactive Sono-GCC entries. Active entries are reported and left
@@ -357,6 +354,7 @@ fn parse_entry_id(id: &str) -> Result<(&str, &str)> {
     Ok((store, key))
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy)]
 pub(crate) enum EntryLockMode {
     Shared,
@@ -413,6 +411,7 @@ fn acquire_manager_lock(root: &Path, exclusive: bool) -> Result<File> {
     Ok(file)
 }
 
+#[cfg(test)]
 pub(crate) fn acquire_entry_lock(root: &Path, key: &str, mode: EntryLockMode) -> Result<EntryLock> {
     validate_key(key)?;
     // Serialize lock-file creation/removal only. The per-entry lock remains
@@ -428,22 +427,7 @@ pub(crate) fn acquire_entry_lock(root: &Path, key: &str, mode: EntryLockMode) ->
     Ok(EntryLock { file, path })
 }
 
-pub(crate) fn entry_lock_if_present(
-    root: &Path,
-    key: &str,
-    mode: EntryLockMode,
-) -> Result<Option<EntryLock>> {
-    validate_key(key)?;
-    let entry = root.join(key);
-    let Ok(metadata) = std::fs::symlink_metadata(&entry) else {
-        return Ok(None);
-    };
-    if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
-        return Ok(None);
-    }
-    acquire_entry_lock(root, key, mode).map(Some)
-}
-
+#[cfg(test)]
 /// Inspect a cache entry without creating lock state. CLI/GUI inventory and
 /// validation are read-only operations and must remain usable when a cache
 /// store is readable but not writable. If a writer has already established
@@ -476,6 +460,7 @@ pub(crate) fn try_entry_inspection_lock(root: &Path, key: &str) -> Result<Option
     Ok(entry)
 }
 
+#[cfg(test)]
 fn open_existing_lock(path: &Path) -> Result<Option<File>> {
     let metadata = match std::fs::symlink_metadata(path) {
         Ok(metadata) => metadata,

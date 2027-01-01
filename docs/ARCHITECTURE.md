@@ -85,13 +85,23 @@ lifetimes; see the focused historical evidence available from
 
 ## Sono-GCC
 
-Sono-GCC is an optimization path in the Watch/runtime implementation (`src/sono_gcc.rs`),
-emitting both scalar micro-regions and whole-callback CFG functions backed by
-`WatchMemView` (including a direct mutable pointer to the dense `entity_mem`
-slab for block `4000`, plus `temp_fast`, `entity_data`, `entity_info`,
-`entity_shared`, `engine_rom`, and `runtime_bg`). Preserve Watch semantics and
-compare performance against measured baselines before any separately authorized
-change.
+Sono-GCC is the optional, experimental native back end for strict Watch
+callbacks (`src/sono_gcc.rs`), off by default. The Watch-to-WebAssembly
+compiler used by the browser (`web/crates/renderer-core/src/watch_wasm_jit.rs`)
+emits a module, and `src/runtime/native_jit.rs` translates it to machine code
+with Cranelift inside the renderer process. No Rust toolchain or other compiler
+is needed on the user's machine.
+
+Compiled callbacks share the process's memory and call the runtime through
+`src/runtime/jit_bridge.rs`, the same bridge the browser uses. Temporary,
+Entity Memory, Engine ROM and the entity data and shared arrays are read
+directly; other blocks, and operations without a compiled form, go through
+`WatchVm`. Tracing, accounting and diagnostics always use the interpreter.
+
+Native code has no guard against running out of stack, so a module whose calls
+can recurse or nest too deeply is refused and the graph stays interpreted.
+Compiled programs are kept in memory only, at most four per process. Any change
+to the emitter affects both the browser and the desktop back end.
 
 ## Resources and configuration
 

@@ -23,6 +23,9 @@ pub mod svelte_preview_audio;
 pub mod svelte_ui;
 pub mod tempo_analysis;
 pub mod timeline_playback;
+#[allow(dead_code)]
+#[path = "../web/crates/renderer-core/src/watch_wasm_jit.rs"]
+mod watch_wasm_jit;
 pub use content_hash::sha256_file;
 pub mod app_log;
 /// Opt-in generated background (see `assets/pjsekai-background/README.md`).

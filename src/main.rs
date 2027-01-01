@@ -626,7 +626,7 @@ enum Command {
     EngineIdentity {
         engine: PathBuf,
     },
-    /// Compile and persist Sono-GCC code for an engine without rendering.
+    /// Compile Sono-GCC code for an engine without rendering (a compile check).
     CompileEngine {
         engine: PathBuf,
     },
@@ -2195,11 +2195,11 @@ fn run_cli(cli: Cli) -> Result<()> {
         }
         Command::CompileEngine { engine } => {
             let package = formats::load_engine(&engine)?;
-            let result = renderer::sono_gcc::precompile(&package.watch.nodes)?;
+            let result = renderer::sono_gcc::precompile(&package.watch)?;
             println!(
-                "Sono-GCC cache {}: {} regions, {} / {} eligible native operation nodes, {} Watch graph nodes",
+                "Sono-GCC {}: {} callbacks, {} / {} operation nodes compiled, {} Watch graph nodes",
                 match result.cache_hit {
-                    renderer::sono_gcc::CacheHit::None => "compiled and stored",
+                    renderer::sono_gcc::CacheHit::None => "compiled",
                     renderer::sono_gcc::CacheHit::Process => "process cache hit",
                     renderer::sono_gcc::CacheHit::Persistent => "persistent cache hit",
                 },
@@ -2210,17 +2210,9 @@ fn run_cli(cli: Cli) -> Result<()> {
             );
             println!("cache key: {}", result.cache_key);
             println!(
-                "timings: lookup {:.3}s, compile {:.3}s (region codegen {:.3}s, rustc {:.3}s), DLL load {:.3}s, cache write {:.3}s, graph identity {:.3}s, disk validation {:.3}s, metadata reconstruction {:.3}s, operation summary {:.3}s",
-                result.timings.cache_lookup.as_secs_f64(),
+                "timings: compile {:.3}s, graph identity {:.3}s",
                 result.timings.compilation.as_secs_f64(),
-                result.timings.region_codegen.as_secs_f64(),
-                result.timings.rustc_compile.as_secs_f64(),
-                result.timings.native_load.as_secs_f64(),
-                result.timings.cache_write.as_secs_f64(),
                 result.timings.graph_identity.as_secs_f64(),
-                result.timings.disk_validation.as_secs_f64(),
-                result.timings.metadata_reconstruction.as_secs_f64(),
-                result.timings.operation_summary.as_secs_f64()
             );
             if let Some(error) = result.cache_write_error {
                 println!("persistent cache warning: {error}");
@@ -2646,50 +2638,6 @@ fn run_cli(cli: Cli) -> Result<()> {
                     profile.parallel_worker_slot_time.as_secs_f64() * 1000.0,
                     profile.parallel_scheduler_wait.as_secs_f64() * 1000.0,
                 );
-                if profile.sono_gcc_regions_executed != 0 {
-                    let size_buckets = SONO_GCC_REGION_SIZE_BUCKET_LABELS
-                        .iter()
-                        .enumerate()
-                        .map(|(index, label)| {
-                            format!(
-                                "{label}:{} regions/{} cuts/{} VM fallbacks",
-                                profile.sono_gcc_region_size_executions[index],
-                                profile.sono_gcc_region_size_cut_calls[index],
-                                profile.sono_gcc_small_region_bypasses[index]
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    println!(
-                        "Sono-GCC native region sizes (native operation nodes: executions/cuts): {size_buckets}"
-                    );
-                    let mut cut_operations = profile
-                        .sono_gcc_cut_operation_counts
-                        .iter()
-                        .collect::<Vec<_>>();
-                    cut_operations.sort_by(|left, right| right.1.cmp(left.1));
-                    let cut_summary = cut_operations
-                        .into_iter()
-                        .take(12)
-                        .map(|(name, count)| format!("{name}={count}"))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    println!("Sono-GCC hottest VM cut operations: {cut_summary}");
-                    let mut callbacks = profile
-                        .sono_gcc_callback_hotspots
-                        .iter()
-                        .collect::<Vec<_>>();
-                    callbacks.sort_by(|left, right| right.1 .0.cmp(&left.1 .0));
-                    let callback_summary = callbacks
-                        .into_iter()
-                        .take(12)
-                        .map(|(name, (regions, cuts))| {
-                            format!("{name}={regions} regions/{cuts} cuts")
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    println!("Sono-GCC hottest callbacks: {callback_summary}");
-                }
             }
             println!(
                 "Runtime Update [time, deltaTime, scaledTime, reserved]: {:?}; after callbacks={:?}; timescale={}",
@@ -2746,18 +2694,6 @@ fn run_cli(cli: Cli) -> Result<()> {
             println!("runtime entities: {}", runtime.entities.len());
             println!("callbacks executed: {}", report.callbacks.len());
             println!("VM node evaluations: {}", report.vm_evaluations);
-            println!(
-                "Sono-GCC regions executed this frame: {}",
-                report.runtime_profile.sono_gcc_regions_executed
-            );
-            println!(
-                "Sono-GCC VM-to-native scalar cut calls this frame: {}",
-                report.runtime_profile.sono_gcc_vm_to_native_cut_calls
-            );
-            println!(
-                "Sono-GCC regions needing heap cut-input storage this frame: {}",
-                report.runtime_profile.sono_gcc_overflow_input_regions
-            );
             println!("timeline: {:?}", report.timeline);
             println!("callbacks by stage: {}", serde_json::to_string(&stages)?);
             println!("new spawned entities: {}", report.spawned.len());
@@ -3324,14 +3260,6 @@ fn run_cli(cli: Cli) -> Result<()> {
             println!("Watch execution: {}", report.watch_execution_status);
             print_performance_record_summary(&report.performance);
             println!("render diagnostic: {}", report.diagnostics.id);
-            println!(
-                "Sono-GCC scalar regions executed during rendering: {}",
-                report.stream_sono_gcc_regions_executed
-            );
-            println!(
-                "Sono-GCC VM-to-native scalar cut calls during rendering: {}",
-                report.stream_sono_gcc_vm_to_native_cut_calls
-            );
             println!("wrote MP4 to {}", output.display());
             println!(
                 "submitted deterministic frames: {}",

@@ -918,7 +918,7 @@ mod ui_configuration_tests {
             .execution_mode_status()
             .contains("precompile pending; using Sono VM"));
 
-        crate::sono_gcc::precompile_with_progress(&watch.nodes, || {}).unwrap();
+        crate::sono_gcc::precompile_with_progress(&watch, || {}).unwrap();
         runtime.set_execution_mode_with_compile_policy(WatchExecutionMode::SonoGcc, false);
         assert!(runtime.sono_gcc_program.is_some());
         assert!(!runtime.sono_gcc_precompile_deferred);

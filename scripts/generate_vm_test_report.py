@@ -86,7 +86,7 @@ RUNNER_CASE_OPS = {
 }
 
 # Operations exercised by each WASM JIT findings case (finding ID -> matrix names). The
-# cases are the B2-D*, B4-DV* and B5-DV* graphs emitted by `emits_findings_parity_test_module`.
+# cases are the B2-D*, B4-DV*, B5-DV* and B6-BR graphs emitted by `emits_findings_parity_test_module`.
 FINDING_CASE_OPS = {
     "B2-D1": ["Divide"],
     "B2-D2": ["Unlerp"],
@@ -102,6 +102,7 @@ FINDING_CASE_OPS = {
     "B5-DV2": ["Or"],
     "B5-DV3": ["JumpLoop"],
     "B5-DV4": ["JumpLoop"],
+    "B6-BR": ["Break", "While"],
 }
 
 

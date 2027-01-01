@@ -69,14 +69,18 @@ pub fn run_sono_gcc(
     preset: &[(i64, usize, f64)],
     block: i64,
 ) -> TestRun {
-    let program = compile_program(nodes);
+    let program = compile_program(nodes, &[entry]);
     let graph = CompiledWatchGraph::compile(nodes);
     let mut vm = WatchVm::new(nodes);
     vm.set_compiled_graph(Some(&graph));
     let (root_direct, native_error) = match &program {
         Ok(program) => {
             vm.set_sono_gcc_program(Some(program.clone()));
-            (program.has_callback(entry), None)
+            let native = program.native.has_function(entry)
+                && crate::sono_gcc::inspect_operation_coverage(nodes)
+                    .get(entry)
+                    .is_some_and(|&compiled| compiled);
+            (native, None)
         }
         Err(error) => (false, Some(error.clone())),
     };
@@ -90,26 +94,25 @@ pub fn run_sono_gcc(
     }
 }
 
-/// Compile (or fetch from the process/disk cache) the Sono-GCC program for
-/// `nodes`. Refuses experimental names exactly like `sono_gcc::precompile`.
-fn compile_program(nodes: &[EngineNode]) -> Result<Arc<SonoGccProgram>, String> {
-    if crate::experimental_vm::graph_uses_implemented_experimental(
-        nodes.iter().filter_map(|node| node.func.as_deref()),
-    ) {
-        return Err("sono_gcc compilation is restricted to Strict mode".to_owned());
-    }
-    SonoGccProgram::compile_cached_detailed_with_progress(nodes, || {})
-        .map(|result| result.program)
+/// Compile the Sono-GCC program for `roots`. Experimental names are refused
+/// exactly as by `sono_gcc::precompile`.
+fn compile_program(nodes: &[EngineNode], roots: &[usize]) -> Result<Arc<SonoGccProgram>, String> {
+    SonoGccProgram::compile_roots(nodes, roots)
+        .map(Arc::new)
         .map_err(|e| format!("{e:#}"))
 }
 
 /// Run a whole batch graph through Sono-GCC once: the result reports, for each
-/// root, whether it has a native region callback. Used to measure native
+/// root, whether it has native code of its own. Used to measure native
 /// coverage without one native compilation per root.
 pub fn sono_gcc_native_roots(nodes: &[EngineNode], roots: &[usize]) -> Result<Vec<bool>, String> {
-    let program = compile_program(nodes)?;
+    let program = compile_program(nodes, roots)?;
+    let coverage = crate::sono_gcc::inspect_operation_coverage(nodes);
     Ok(roots
         .iter()
-        .map(|&root| program.has_callback(root))
+        .map(|&root| {
+            program.native.has_function(root)
+                && coverage.get(root).is_some_and(|&compiled| compiled)
+        })
         .collect())
 }

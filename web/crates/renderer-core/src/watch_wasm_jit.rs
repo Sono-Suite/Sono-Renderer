@@ -32,6 +32,8 @@ const BLOCK_F32: u8 = 0x7d;
 // Watch memory block IDs (matching src/runtime.rs)
 const BLOCK_ENGINE_ROM: i64 = 3000;
 const BLOCK_ENTITY_MEMORY: i64 = 4000;
+const BLOCK_ENTITY_DATA: i64 = 4001;
+const BLOCK_ENTITY_SHARED_MEMORY: i64 = 4002;
 const BLOCK_ENTITY_DATA_ARRAY: i64 = 4101;
 const BLOCK_ENTITY_SHARED_MEMORY_ARRAY: i64 = 4102;
 const BLOCK_TEMPORARY_MEMORY: i64 = 10000;
@@ -78,8 +80,12 @@ const GLOBAL_SLAB_ENTITY_SHARED_BASE: u32 = 10;
 const GLOBAL_SLAB_ENTITY_SHARED_LEN: u32 = 11;
 const GLOBAL_SLAB_ROM_BASE: u32 = 12;
 const GLOBAL_SLAB_ROM_LEN: u32 = 13;
+const GLOBAL_SLAB_OWN_DATA_BASE: u32 = 14;
+const GLOBAL_SLAB_OWN_DATA_LEN: u32 = 15;
+const GLOBAL_SLAB_OWN_SHARED_BASE: u32 = 16;
+const GLOBAL_SLAB_OWN_SHARED_LEN: u32 = 17;
 // Byte address of the 14 f32 cells that carry Draw arguments to the host.
-const GLOBAL_DRAW_ARGS_BASE: u32 = 14;
+const GLOBAL_DRAW_ARGS_BASE: u32 = 18;
 
 const SLAB_GLOBALS: &[(i64, &str, &str, u32, u32, bool)] = &[
     (
@@ -120,6 +126,23 @@ const SLAB_GLOBALS: &[(i64, &str, &str, u32, u32, bool)] = &[
         "slab_rom_len",
         GLOBAL_SLAB_ROM_BASE,
         GLOBAL_SLAB_ROM_LEN,
+        false,
+    ),
+    // The current entity's part of the shared entity arrays.
+    (
+        BLOCK_ENTITY_DATA,
+        "slab_own_data_base",
+        "slab_own_data_len",
+        GLOBAL_SLAB_OWN_DATA_BASE,
+        GLOBAL_SLAB_OWN_DATA_LEN,
+        false,
+    ),
+    (
+        BLOCK_ENTITY_SHARED_MEMORY,
+        "slab_own_shared_base",
+        "slab_own_shared_len",
+        GLOBAL_SLAB_OWN_SHARED_BASE,
+        GLOBAL_SLAB_OWN_SHARED_LEN,
         false,
     ),
 ];
@@ -165,6 +188,88 @@ pub struct CompiledWasmModule {
     pub report: CompileReport,
 }
 
+/// Which nodes have a compiled form of their own (literals do not count). The
+/// others are handed to the host as whole nodes.
+pub fn nodes_with_compiled_form(nodes: &[EngineNode]) -> Vec<bool> {
+    let helpers = BTreeMap::new();
+    let mut cache: BTreeMap<(&str, usize), bool> = BTreeMap::new();
+    nodes
+        .iter()
+        .map(|node| {
+            let Some(name) = node.func.as_deref() else {
+                return false;
+            };
+            *cache.entry((name, node.args.len())).or_insert_with(|| {
+                // The same operation over constant arguments.
+                let mut probe: Vec<EngineNode> =
+                    (0..node.args.len()).map(|_| literal_node(1.0)).collect();
+                let root = probe.len();
+                probe.push(EngineNode {
+                    func: Some(name.to_owned()),
+                    args: (0..root).map(Value::from).collect(),
+                    value: None,
+                    extra: Default::default(),
+                });
+                let mut compiler = FuncCompiler::new(
+                    &probe,
+                    CompileMode::WithHostImports,
+                    &helpers,
+                    false,
+                    Some(root),
+                );
+                compiler.emit_expr(root).is_ok() && !compiler.used_host_eval
+            })
+        })
+        .collect()
+}
+
+fn literal_node(value: f64) -> EngineNode {
+    EngineNode {
+        func: None,
+        args: Vec::new(),
+        value: Some(Value::from(value)),
+        extra: Default::default(),
+    }
+}
+
+/// Every node reachable from `roots`.
+pub fn reachable_nodes(nodes: &[EngineNode], roots: &[usize]) -> BTreeSet<usize> {
+    let mut seen = BTreeSet::new();
+    let mut open: Vec<usize> = roots.to_vec();
+    while let Some(index) = open.pop() {
+        if index < nodes.len() && seen.insert(index) {
+            open.extend(nodes[index].args.iter().filter_map(node_arg_index));
+        }
+    }
+    seen
+}
+
+/// The callbacks of an engine, each entry node once.
+pub fn callback_targets(watch: &WatchData) -> Vec<(String, usize)> {
+    let mut targets: Vec<(String, usize)> = Vec::new();
+    let mut seen_nodes = BTreeSet::new();
+
+    for arch in &watch.archetypes {
+        for (stage, opt) in [
+            ("preprocess", &arch.preprocess),
+            ("spawnTime", &arch.spawn_time),
+            ("despawnTime", &arch.despawn_time),
+            ("initialize", &arch.initialize),
+            ("updateSequential", &arch.update_sequential),
+            ("updateParallel", &arch.update_parallel),
+            ("terminate", &arch.terminate),
+        ] {
+            if let Some(node_idx) = callback_index(opt.as_ref()) {
+                if node_idx < watch.nodes.len() && seen_nodes.insert(node_idx) {
+                    targets.push((format!("{}.{stage}", arch.name), node_idx));
+                }
+            }
+        }
+    }
+
+    targets
+}
+
 /// Compile all eligible Watch callbacks into a single WebAssembly MVP module.
 ///
 /// Defense-in-depth: callers must only invoke this JIT in
@@ -194,28 +299,7 @@ pub fn compile_watch_callbacks_with_mode(
     watch: &WatchData,
     mode: CompileMode,
 ) -> CompiledWasmModule {
-    let mut targets: Vec<(String, usize)> = Vec::new();
-    let mut seen_nodes = BTreeSet::new();
-
-    for arch in &watch.archetypes {
-        for (stage, opt) in [
-            ("preprocess", &arch.preprocess),
-            ("spawnTime", &arch.spawn_time),
-            ("despawnTime", &arch.despawn_time),
-            ("initialize", &arch.initialize),
-            ("updateSequential", &arch.update_sequential),
-            ("updateParallel", &arch.update_parallel),
-            ("terminate", &arch.terminate),
-        ] {
-            if let Some(node_idx) = callback_index(opt.as_ref()) {
-                if node_idx < watch.nodes.len() && seen_nodes.insert(node_idx) {
-                    targets.push((format!("{}.{stage}", arch.name), node_idx));
-                }
-            }
-        }
-    }
-
-    compile_targets(&watch.nodes, &targets, mode)
+    compile_targets(&watch.nodes, &callback_targets(watch), mode)
 }
 
 /// Compile a single root node into a standalone WebAssembly MVP module.
@@ -321,7 +405,7 @@ fn analyze_outline_candidates(nodes: &[EngineNode], targets: &[(String, usize)])
     candidates
 }
 
-fn compile_targets(
+pub fn compile_targets(
     nodes: &[EngineNode],
     targets: &[(String, usize)],
     mode: CompileMode,
@@ -530,6 +614,7 @@ struct FuncCompiler<'a> {
     block_stack: Vec<(usize, u32)>,
     control_depth: usize,
     recursion_depth: usize,
+    used_host_eval: bool,
 }
 
 impl<'a> FuncCompiler<'a> {
@@ -551,6 +636,7 @@ impl<'a> FuncCompiler<'a> {
             block_stack: Vec::new(),
             control_depth: 0,
             recursion_depth: 0,
+            used_host_eval: false,
         }
     }
 
@@ -846,6 +932,7 @@ impl<'a> FuncCompiler<'a> {
         ) {
             return Err(func.to_owned());
         }
+        self.used_host_eval = true;
         self.f32_const(node_idx as f32);
         self.call(IMP_HOST_EVAL);
         Ok(())
@@ -1342,8 +1429,38 @@ impl<'a> FuncCompiler<'a> {
             .map(|(id, _, _, base, len, writable)| (*id, *base, *len, *writable))
     }
 
+    /// The slot a constant index node names, if it is one a slab could hold.
+    fn constant_slot(&self, node_idx: usize) -> Option<u32> {
+        let value = self.nodes.get(node_idx)?.value.as_ref()?.as_f64()? as f32;
+        (value >= 0.0 && value.fract() == 0.0 && value < 65_536.0).then_some(value as u32)
+    }
+
+    /// Open the branch taken when the slab holds `slot`, which needs none of
+    /// the checks a computed index does.
+    fn emit_slot_in_slab(&mut self, len_g: u32, slot: u32) {
+        self.i32_const(slot as i32);
+        self.emit_slab_field(len_g);
+        self.op(0x49); // i32.lt_u
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+    }
+
     fn emit_mem_get(&mut self, id_node: usize, idx_node: usize) -> Result<(), String> {
         if let Some((block_id, base_g, len_g, _)) = self.constant_slab_block(id_node) {
+            if let Some(slot) = self.constant_slot(idx_node) {
+                self.emit_slot_in_slab(len_g, slot);
+                self.emit_slab_field(base_g);
+                self.op(0x2b); // f64.load
+                self.code.push(0x03); // align=8
+                write_u32_leb(&mut self.code, slot * 8);
+                self.op(0xb6); // f32.demote_f64
+                self.op(0x05);
+                self.f32_const(block_id as f32);
+                self.f32_const(slot as f32);
+                self.call(IMP_MEM_GET);
+                self.op(0x0b);
+                return Ok(());
+            }
             let idx_l = self.alloc_f32_local();
             self.emit_expr(idx_node)?;
             self.local_set(idx_l);
@@ -1363,6 +1480,26 @@ impl<'a> FuncCompiler<'a> {
         val_node: usize,
     ) -> Result<(), String> {
         if let Some((block_id, base_g, len_g, true)) = self.constant_slab_block(id_node) {
+            if let Some(slot) = self.constant_slot(idx_node) {
+                let val_l = self.alloc_f32_local();
+                self.emit_expr(val_node)?;
+                self.local_set(val_l);
+                self.emit_slot_in_slab(len_g, slot);
+                self.emit_slab_field(base_g);
+                self.local_get(val_l);
+                self.op(0xbb); // f64.promote_f32
+                self.op(0x39); // f64.store
+                self.code.push(0x03); // align=8
+                write_u32_leb(&mut self.code, slot * 8);
+                self.local_get(val_l);
+                self.op(0x05);
+                self.f32_const(block_id as f32);
+                self.f32_const(slot as f32);
+                self.local_get(val_l);
+                self.call(IMP_MEM_SET);
+                self.op(0x0b);
+                return Ok(());
+            }
             let idx_l = self.alloc_f32_local();
             let val_l = self.alloc_f32_local();
             self.emit_expr(idx_node)?;
@@ -1588,6 +1725,30 @@ impl<'a> FuncCompiler<'a> {
         Ok(())
     }
 
+    /// Clamp the value on the stack to 0..=1 by comparison, as `f64::clamp`
+    /// does: `-0.0` and NaN pass through, unlike with `f32.max` and `f32.min`.
+    fn emit_unit_clamp(&mut self) {
+        let value = self.alloc_f32_local();
+        self.local_set(value);
+        self.local_get(value);
+        self.f32_const(0.0);
+        self.op(0x5d); // f32.lt
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        self.f32_const(0.0);
+        self.op(0x05);
+        self.local_get(value);
+        self.f32_const(1.0);
+        self.op(0x5e); // f32.gt
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        self.f32_const(1.0);
+        self.op(0x05);
+        self.local_get(value);
+        self.op(0x0b);
+        self.op(0x0b);
+    }
+
     fn emit_lerp(&mut self, args: &[Value], clamped: bool) -> Result<(), String> {
         let a = self.req_arg(args, 0)?;
         let b = self.req_arg(args, 1)?;
@@ -1601,10 +1762,7 @@ impl<'a> FuncCompiler<'a> {
         self.local_set(b_l);
         self.emit_expr(t)?;
         if clamped {
-            self.f32_const(0.0);
-            self.op(0x97); // f32.max
-            self.f32_const(1.0);
-            self.op(0x96); // f32.min
+            self.emit_unit_clamp();
         }
         self.local_set(t_l);
         self.local_get(a_l);
@@ -1636,10 +1794,7 @@ impl<'a> FuncCompiler<'a> {
         self.local_set(num_l);
         self.emit_div_locals(num_l, den_l);
         if clamped {
-            self.f32_const(0.0);
-            self.op(0x97);
-            self.f32_const(1.0);
-            self.op(0x96);
+            self.emit_unit_clamp();
         }
         Ok(())
     }
@@ -1672,10 +1827,7 @@ impl<'a> FuncCompiler<'a> {
         self.local_set(num_l);
         self.emit_div_locals(num_l, den_l);
         if clamped {
-            self.f32_const(0.0);
-            self.op(0x97);
-            self.f32_const(1.0);
-            self.op(0x96);
+            self.emit_unit_clamp();
         }
         self.local_set(t_l);
         self.local_get(c_l);
@@ -1882,9 +2034,18 @@ impl<'a> FuncCompiler<'a> {
             self.code.push(BLOCK_F32);
             self.local_get(a_l);
             self.op(0x05);
+            // Neither is NaN. The second operand wins a tie, as Rust's `min`
+            // and `max` do natively for zeros of opposite sign; `f32.min` and
+            // `f32.max` would order them instead.
             self.local_get(a_l);
             self.local_get(b_l);
-            self.op(if is_min { 0x96 } else { 0x97 });
+            self.op(if is_min { 0x5d } else { 0x5e }); // f32.lt / f32.gt
+            self.op(0x04);
+            self.code.push(BLOCK_F32);
+            self.local_get(a_l);
+            self.op(0x05);
+            self.local_get(b_l);
+            self.op(0x0b);
             self.op(0x0b);
             self.op(0x0b);
         }
@@ -2399,7 +2560,8 @@ pub fn write_i32_leb(out: &mut Vec<u8>, mut value: i32) {
     }
 }
 
-#[cfg(test)]
+// Run by the web renderer crate, whose loaders the tests use.
+#[cfg(all(test, feature = "browser-core"))]
 mod tests {
     use super::*;
     use serde_json::json;

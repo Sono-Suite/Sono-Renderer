@@ -848,12 +848,11 @@ impl<'a> WatchRuntime<'a> {
             } else {
                 let result = if compile_on_demand {
                     let control = self.host_control.clone();
-                    SonoGccProgram::compile_cached_detailed_with_progress(
-                        &self.watch.nodes,
-                        move || control.report_phase(WatchHostPhase::Compiling),
-                    )
+                    SonoGccProgram::compile_cached_detailed_with_progress(&self.watch, move || {
+                        control.report_phase(WatchHostPhase::Compiling)
+                    })
                 } else {
-                    let cached = SonoGccProgram::compile_if_process_cached(&self.watch.nodes);
+                    let cached = SonoGccProgram::compile_if_process_cached(&self.watch);
                     self.sono_gcc_precompile_deferred = cached.as_ref().is_ok_and(Option::is_none);
                     cached.and_then(|cached| {
                         cached.ok_or_else(|| {
@@ -892,13 +891,13 @@ impl<'a> WatchRuntime<'a> {
             WatchExecutionMode::Interpreter => "Sono VM / interpreter selected".to_owned(),
             WatchExecutionMode::SonoGcc => match (&self.sono_gcc_program, &self.sono_gcc_compile_error) {
                 (Some(program), _) => format!(
-                    "Sono-GCC ready ({}): {} regions, {} / {} eligible native operation nodes across {} graph nodes; compile {:.3}s, cache lookup {:.3}s, DLL load {:.3}s, cache write {:.3}s, graph identity {:.3}s, disk validation {:.3}s, metadata reconstruction {:.3}s; WatchVm executes ordered scalar cuts and retains runtime/effect semantics; other graph paths use Sono VM{} (cache key {})",
+                    "Sono-GCC ready ({}): {} callbacks, {} / {} operation nodes compiled across {} graph nodes; compile {:.3}s, cache lookup {:.3}s, native load {:.3}s, cache write {:.3}s, graph identity {:.3}s, disk validation {:.3}s, metadata reconstruction {:.3}s; other operations run in Sono VM{} (cache key {})",
                     match self.sono_gcc_cache_hit {
                         crate::sono_gcc::CacheHit::None => "compiled".to_owned(),
                         crate::sono_gcc::CacheHit::Process => "process cache hit".to_owned(),
                         crate::sono_gcc::CacheHit::Persistent => "persistent cache hit".to_owned(),
                     },
-                    program.region_count(),
+                    program.callback_count(),
                     self.sono_gcc_compiled_operations,
                     self.sono_gcc_eligible_operations,
                     self.sono_gcc_graph_nodes,

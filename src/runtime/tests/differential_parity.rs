@@ -383,7 +383,7 @@ fn differential_parity_fuzzer_3way_eval_compiled_sono_gcc() {
     use std::sync::Arc;
 
     // Combine 32 deterministic seeded expression trees into a single graph so
-    // `SonoGccProgram::compile` runs only once (using the isolated test cache).
+    // compilation runs only once.
     let mut rng = XorShift64(0x3357_4159_5041_5249);
     let mut builder = GraphBuilder::new();
     let mut roots = Vec::with_capacity(32);
@@ -392,25 +392,10 @@ fn differential_parity_fuzzer_3way_eval_compiled_sono_gcc() {
         roots.push(builder.gen_expr(&mut rng, depth));
     }
 
-    let program = match crate::sono_gcc::SonoGccProgram::compile(&builder.nodes) {
-        Ok((program, _, _, _)) => Arc::new(program),
-        Err(err) => {
-            let msg = format!("{err:#}");
-            if cfg!(not(windows))
-                || msg.contains("only on Windows")
-                || msg.contains("not found")
-                || msg.contains("No such file")
-                || msg.contains("cannot find")
-            {
-                report_skip(
-                    "differential_parity_fuzzer_3way_eval_compiled_sono_gcc",
-                    &format!("sono_gcc unsupported on this host ({msg})"),
-                );
-                return;
-            }
-            panic!("SonoGccProgram::compile failed unexpectedly: {msg}");
-        }
-    };
+    let program = Arc::new(
+        crate::sono_gcc::SonoGccProgram::compile_roots(&builder.nodes, &roots)
+            .expect("Sono-GCC needs no toolchain, so compiling must succeed"),
+    );
 
     let compiled = CompiledWatchGraph::compile(&builder.nodes);
     let mut native_regions_checked = 0usize;
@@ -428,11 +413,11 @@ fn differential_parity_fuzzer_3way_eval_compiled_sono_gcc() {
         let actual_compiled = vm_compiled.execute(root);
 
         let mut vm_gcc = WatchVm::new(&builder.nodes);
-        vm_gcc.compiled_graph = None;
+        vm_gcc.compiled_graph = Some(&compiled);
         vm_gcc.set_sono_gcc_program(Some(Arc::clone(&program)));
         let actual_gcc = vm_gcc.execute(root);
 
-        if program.region(root).is_some() {
+        if program.native.has_function(root) {
             native_regions_checked += 1;
         }
         if let Ok(v) = expected {
@@ -450,14 +435,14 @@ fn differential_parity_fuzzer_3way_eval_compiled_sono_gcc() {
         );
         assert!(
             results_match(&expected, &actual_gcc),
-            "3-way case {case} (eval vs sono_gcc) mismatch:\n  eval={expected:?}\n  sono_gcc={actual_gcc:?}\n  root={root} region={}",
-            program.region(root).is_some()
+            "3-way case {case} (eval vs sono_gcc) mismatch:\n  eval={expected:?}\n  sono_gcc={actual_gcc:?}\n  root={root} native={}",
+            program.native.has_function(root)
         );
     }
 
     assert!(
         native_regions_checked > 0,
-        "expected at least one fuzzed root to execute via a compiled sono_gcc region"
+        "expected at least one fuzzed root to execute via a compiled sono_gcc callback"
     );
     eprintln!(
         "differential_parity_fuzzer_3way_eval_compiled_sono_gcc: {} roots, {ok_count} evaluated, {nan_count} NaN, {inf_count} infinite (expected-value coverage)",

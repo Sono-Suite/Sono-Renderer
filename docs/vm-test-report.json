@@ -10,17 +10,17 @@
     "evidence_partly_assumed": 181,
     "compiled_graph_direct": 91,
     "compiled_graph_generic_fallback": 100,
-    "sono_gcc_direct": 80,
-    "sono_gcc_fallback": 111,
+    "sono_gcc_direct": 76,
+    "sono_gcc_fallback": 115,
     "wasm_jit_direct": 76,
     "wasm_jit_host_bridge": 76,
     "wasm_jit_absent": 39,
     "wasm_jit_runner_cases_total": 39,
     "wasm_jit_runner_known_divergences": 0,
     "operations_with_wasm_jit_runner_case": 28,
-    "wasm_jit_findings_cases_total": 19,
+    "wasm_jit_findings_cases_total": 20,
     "wasm_jit_findings_known_divergences": 0,
-    "operations_with_wasm_jit_findings_case": 17,
+    "operations_with_wasm_jit_findings_case": 19,
     "operations_with_known_discrepancy": 18,
     "vm_test_09_mode_tests": 9,
     "registry_entries": 18
@@ -76,7 +76,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": [
@@ -84,9 +84,7 @@
         ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ]
@@ -100,13 +98,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "in-domain values only; out-of-domain results follow IEEE (unpinned)",
         "libm function identity established by resolved library symbol; bit-exactness not"
@@ -121,13 +121,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "in-domain values only; out-of-domain results follow IEEE (unpinned)",
         "libm function identity established by resolved library symbol; bit-exactness not"
@@ -142,13 +144,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "in-domain values only; out-of-domain results follow IEEE (unpinned)",
         "libm function identity established by resolved library symbol; bit-exactness not"
@@ -163,13 +167,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ]
@@ -276,7 +282,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "block_break1",
@@ -285,9 +291,7 @@
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ]
@@ -307,7 +311,9 @@
           "block_break1",
           "block_break2"
         ],
-        "wasm_jit_findings_cases": []
+        "wasm_jit_findings_cases": [
+          "B6-BR break_leaves_a_loop_before_the_enclosing_block"
+        ]
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -368,7 +374,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": [
@@ -376,9 +382,7 @@
         ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ]
@@ -413,13 +417,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "in-domain values only; out-of-domain results follow IEEE (unpinned)",
         "libm function identity established by resolved library symbol; bit-exactness not"
@@ -478,14 +484,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
-        "WASM JIT absent"
+        "WASM JIT absent",
+        "sono_gcc absent"
       ],
       "evidence_assumptions": [
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -500,15 +507,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ]
@@ -545,15 +550,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ]
@@ -567,15 +570,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ]
@@ -612,15 +613,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ]
@@ -683,7 +682,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "dowhile_false"
@@ -691,9 +690,7 @@
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ]
@@ -707,15 +704,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefEffect record shape is RefVm's own; absent z2-z4 reuse z1 (production policy, not official)"
       ]
@@ -891,15 +886,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ]
@@ -913,15 +906,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ]
@@ -999,7 +990,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "slab_rw",
@@ -1008,9 +999,7 @@
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ]
@@ -1046,7 +1035,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": [
@@ -1054,9 +1043,7 @@
         ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ]
@@ -1172,7 +1159,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "if_nan"
@@ -1180,9 +1167,7 @@
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ]
@@ -1196,7 +1181,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "inc_pre_post"
@@ -1207,9 +1192,7 @@
         ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ]
@@ -1246,15 +1229,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ]
@@ -1268,7 +1249,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "inc_pre_post"
@@ -1279,9 +1260,7 @@
         ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ]
@@ -1318,15 +1297,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ]
@@ -1387,7 +1364,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "jumploop"
@@ -1398,9 +1375,7 @@
         ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "fractional, NaN and infinite selectors return 0: production repair, official text silent (production-derived sub-behaviour)",
         "Break inside JumpLoop unverified"
@@ -1687,7 +1662,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": [
@@ -1695,9 +1670,7 @@
         ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ]
@@ -1829,14 +1802,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
-        "WASM JIT absent"
+        "WASM JIT absent",
+        "sono_gcc absent"
       ],
       "evidence_assumptions": [
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -1948,7 +1922,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "slab_rw"
@@ -1958,9 +1932,7 @@
         ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "entity-memory length guard and Runtime block policy are production-side and not re-derived here"
       ]
@@ -1974,7 +1946,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": [
@@ -1982,9 +1954,7 @@
         ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2021,7 +1991,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": [
@@ -2030,9 +2000,7 @@
         ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2046,15 +2014,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2091,15 +2057,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2113,15 +2077,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2158,15 +2120,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2180,15 +2140,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2225,15 +2183,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2269,15 +2225,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2314,15 +2268,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2336,15 +2288,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2381,15 +2331,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2403,7 +2351,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": [
@@ -2412,9 +2360,7 @@
         ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2428,15 +2374,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2473,15 +2417,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ]
@@ -2538,13 +2480,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "in-domain values only; out-of-domain results follow IEEE (unpinned)",
         "libm function identity established by resolved library symbol; bit-exactness not"
@@ -2764,15 +2708,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ]
@@ -2786,15 +2728,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ]
@@ -2831,7 +2771,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "switch_int"
@@ -2839,9 +2779,7 @@
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ]
@@ -2855,15 +2793,13 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ]
@@ -2898,13 +2834,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "in-domain values only; out-of-domain results follow IEEE (unpinned)",
         "libm function identity established by resolved library symbol; bit-exactness not"
@@ -3081,17 +3019,17 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "while_false"
         ],
-        "wasm_jit_findings_cases": []
+        "wasm_jit_findings_cases": [
+          "B6-BR break_leaves_a_loop_before_the_enclosing_block"
+        ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ]
@@ -3487,13 +3425,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3507,13 +3447,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3527,13 +3469,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3547,13 +3491,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3567,13 +3513,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3587,13 +3535,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3607,13 +3557,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3627,13 +3579,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3647,13 +3601,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3667,13 +3623,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3687,13 +3645,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3707,13 +3667,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3727,13 +3689,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3747,13 +3711,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3767,13 +3733,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3787,13 +3755,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3807,13 +3777,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3827,13 +3799,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3847,13 +3821,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3867,13 +3843,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3887,13 +3865,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3907,13 +3887,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3927,13 +3909,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3947,13 +3931,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3967,13 +3953,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -3987,13 +3975,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -4007,13 +3997,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -4027,13 +4019,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -4047,13 +4041,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -4067,13 +4063,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -4087,13 +4085,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -4107,13 +4107,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -4127,13 +4129,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -4147,13 +4151,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -4167,13 +4173,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]
@@ -4187,13 +4195,15 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ]

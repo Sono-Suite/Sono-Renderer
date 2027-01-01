@@ -132,7 +132,6 @@ impl Memory {
 
     /// Ensure the dense entity memory slab exists and is uniquely owned, returning
     /// a raw mutable pointer and valid length capped to `max_len` (for `WatchMemView`).
-    #[cfg(any(windows, target_arch = "wasm32"))]
     #[inline]
     pub(crate) fn ensure_entity_mem_mut_view(
         &mut self,

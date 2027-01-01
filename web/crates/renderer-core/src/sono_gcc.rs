@@ -117,7 +117,7 @@ impl CompiledRegion {
 pub struct SonoGccProgram;
 
 impl SonoGccProgram {
-    pub(crate) fn region_count(&self) -> usize {
+    pub(crate) fn callback_count(&self) -> usize {
         0
     }
 
@@ -139,7 +139,7 @@ impl SonoGccProgram {
     }
 
     pub(crate) fn compile_cached_detailed_with_progress<F>(
-        _nodes: &[EngineNode],
+        _watch: &crate::watch::WatchData,
         _on_compile_start: F,
     ) -> Result<SonoGccCompileResult>
     where
@@ -149,7 +149,7 @@ impl SonoGccProgram {
     }
 
     pub(crate) fn compile_if_process_cached(
-        _nodes: &[EngineNode],
+        _watch: &crate::watch::WatchData,
     ) -> Result<Option<SonoGccCompileResult>> {
         bail!("Sono-GCC process cache is unsupported in renderer-core")
     }
@@ -176,7 +176,10 @@ pub fn inspect_operation_coverage(nodes: &[EngineNode]) -> Vec<bool> {
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-pub fn precompile_with_progress<F>(_nodes: &[EngineNode], _on_compile_start: F) -> Result<()>
+pub fn precompile_with_progress<F>(
+    _watch: &crate::watch::WatchData,
+    _on_compile_start: F,
+) -> Result<()>
 where
     F: FnOnce() + Send,
 {
@@ -187,7 +190,8 @@ where
 mod tests {
     #[test]
     fn browser_core_does_not_claim_native_sono_gcc_support() {
-        let error = super::precompile_with_progress(&[], || {}).unwrap_err();
+        let watch = serde_json::from_str(r#"{"nodes":[],"archetypes":[]}"#).unwrap();
+        let error = super::precompile_with_progress(&watch, || {}).unwrap_err();
         assert!(error.to_string().contains("unsupported in renderer-core"));
     }
 }

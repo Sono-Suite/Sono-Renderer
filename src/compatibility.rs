@@ -910,13 +910,13 @@ fn build_assessments(
         category: "Sono-GCC".into(),
         status: if !gcc_platform_available || fallback_nodes > 0 { CompatibilityStatus::FallbackRequired } else { CompatibilityStatus::Supported },
         evidence: vec![
-            format!("{} Watch operation nodes are eligible for scalar native regions; {} require VM fallback or are outside the compiler subset", gcc_nodes, fallback_nodes),
-            format!("Current target platform: {}; native DLL compilation implementation is {}", std::env::consts::OS, if gcc_platform_available { "available on Windows" } else { "Windows-only and unavailable on this target" }),
+            format!("{} Watch operation nodes are compiled by Sono-GCC; {} are evaluated by the Sono VM", gcc_nodes, fallback_nodes),
+            format!("Current target platform: {}; in-process native compilation is {}", std::env::consts::OS, if gcc_platform_available { "available" } else { "unavailable on this target" }),
             format!("Compiler backend identity: {:?}", sono_gcc::compiler_identity()),
         ],
-        warnings: vec!["Eligibility is static graph coverage, not a promise that compilation/toolchain loading will succeed. Cache state is observed only when precompile is requested.".into()],
+        warnings: vec!["Eligibility is static graph coverage, not a promise that compilation will succeed.".into()],
         fallback: Some("Noncompiled operations and unavailable native compilation continue through the Sono VM, where supported.".into()),
-        limitations: vec!["This analyzer does not invoke rustc, compile the graph, or mutate cache state.".into()],
+        limitations: vec!["This analyzer does not compile the graph or mutate cache state.".into()],
     });
 
     let has_draw = operations.iter().any(|o| o.function == "Draw");
@@ -1034,8 +1034,11 @@ fn build_assessments(
     assessments
 }
 
+/// The platforms Sono-GCC is built and tested on.
 fn gcc_platform_supported(target_os: &str) -> bool {
-    target_os.eq_ignore_ascii_case("windows")
+    ["windows", "linux"]
+        .iter()
+        .any(|os| target_os.eq_ignore_ascii_case(os))
 }
 
 pub fn render_human_readable(report: &CompatibilityReport) -> String {
@@ -1161,7 +1164,7 @@ mod tests {
     #[test]
     fn gcc_platform_check_requires_the_current_windows_backend() {
         assert!(gcc_platform_supported("windows"));
-        assert!(!gcc_platform_supported("linux"));
+        assert!(gcc_platform_supported("linux"));
         assert!(!gcc_platform_supported("macos"));
     }
 

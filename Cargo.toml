@@ -1,6 +1,6 @@
 [package]
 name = "renderer"
-version = "1.3.7"
+version = "1.3.8"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 
@@ -29,6 +29,12 @@ pollster = "0.4"
 bytemuck = { version = "1.25", features = ["derive"] }
 wgpu = { version = "30.0.1", default-features = false, features = ["dx12", "gles", "std", "vulkan", "wgsl"] }
 
+cranelift-codegen = "0.139"
+cranelift-frontend = "0.139"
+cranelift-jit = "0.139"
+cranelift-module = "0.139"
+cranelift-native = "0.139"
+wasmparser = "0.264"
 eframe = { version = "0.36.2", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
 rfd = "0.17.2"
 winit = { version = "0.30.13", default-features = false, features = ["x11", "wayland"] }
@@ -55,3 +61,8 @@ windows = { version = "0.62.2", features = ["Win32_Graphics_Direct3D12", "Win32_
 
 [dev-dependencies]
 tower = { version = "0.5.3", features = ["util"] }
+
+[lints.rust]
+# `browser-core` is set by the web renderer crate, which compiles files from
+# `src/` directly.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("browser-core"))'] }

@@ -474,32 +474,22 @@ fn backend_sono_gcc_native_roots_match_reference_where_compiled() {
     );
 }
 
-/// VM-DISP-02, B5-DV5 (Sono-GCC). Establishes the reachability of the inline
-/// `SwitchInteger` arm rather than assuming it. `SwitchInteger` is a VM cut in the
-/// Sono-GCC region builder, so a graph whose only operations are cut has no native
-/// region, and a native region reaches the switch through the VM. The documented
-/// result for a fractional discriminant is 0 on every route, and the inline
-/// truncation cannot be triggered through this dispatch.
+/// VM-DISP-02, B5-DV5 (Sono-GCC). `SwitchInteger` is compiled: the documented
+/// result for a fractional discriminant is 0, both as a callback of its own and
+/// below another operation.
 #[test]
 fn findings_sono_gcc_switch_integer_fractional_discriminant() {
-    // Root-only switch: no native region exists; the VM fallback must give 0.
     let mut g = Graph::new();
     let d = g.val(1.5);
     let a = g.val(10.0);
     let b = g.val(20.0);
     let sw = g.call("SwitchInteger", &[d, a, b]);
     let run = run_sono_gcc(&g.nodes, sw, &[], LITERAL_RAW_BLOCK);
-    assert!(
-        !run.root_direct,
-        "a root-only cut switch must not be native"
-    );
-    assert!(
-        run.native_error.is_some(),
-        "no native region is expected here"
-    );
+    assert!(run.root_direct, "the switch has compiled code");
+    assert_eq!(run.native_error, None);
     assert_eq!(run.outcome, Ok(0.0));
 
-    // Native region (Multiply is compiled) with the switch as a VM-cut child.
+    // The switch as a child of another operation.
     let mut g = Graph::new();
     let two = g.val(2.0);
     let x = g.val(1.5);

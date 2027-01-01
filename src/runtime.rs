@@ -101,9 +101,14 @@ pub(crate) use timing::{
     build_bpm_map, temporary_memory_floor, validate_standard_timing_entity_data,
 };
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", not(feature = "browser-core")))]
 #[path = "runtime/jit_bridge.rs"]
 pub mod jit_bridge;
+#[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
+#[path = "runtime/native_jit.rs"]
+mod native_jit;
+#[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
+pub(crate) use native_jit::NativeProgram;
 
 #[path = "runtime/helpers.rs"]
 mod helpers;
@@ -146,14 +151,9 @@ pub struct WatchVm<'a> {
     profiling: bool,
     collect_accounting: bool,
     sono_gcc_program: Option<Arc<crate::sono_gcc::SonoGccProgram>>,
-    sono_gcc_function_counts: [u64; crate::sono_gcc::NATIVE_FUNCTION_COUNT],
-    sono_gcc_touched_functions: [u8; crate::sono_gcc::NATIVE_FUNCTION_COUNT],
-    sono_gcc_touched_function_count: usize,
     sono_gcc_regions_executed: u64,
     sono_gcc_vm_to_native_cut_calls: u64,
     sono_gcc_overflow_input_regions: u64,
-    sono_gcc_overflow_inputs: Vec<f64>,
-    sono_gcc_active_depth: usize,
     sono_gcc_region_size_executions: [u64; crate::sono_gcc::REGION_SIZE_BUCKET_COUNT],
     sono_gcc_region_size_cut_calls: [u64; crate::sono_gcc::REGION_SIZE_BUCKET_COUNT],
     sono_gcc_small_region_bypasses: [u64; crate::sono_gcc::REGION_SIZE_BUCKET_COUNT],
@@ -345,14 +345,9 @@ impl<'a> WatchVm<'a> {
             profiling: false,
             collect_accounting: true,
             sono_gcc_program: None,
-            sono_gcc_function_counts: [0; crate::sono_gcc::NATIVE_FUNCTION_COUNT],
-            sono_gcc_touched_functions: [0; crate::sono_gcc::NATIVE_FUNCTION_COUNT],
-            sono_gcc_touched_function_count: 0,
             sono_gcc_regions_executed: 0,
             sono_gcc_vm_to_native_cut_calls: 0,
             sono_gcc_overflow_input_regions: 0,
-            sono_gcc_overflow_inputs: Vec::new(),
-            sono_gcc_active_depth: 0,
             sono_gcc_region_size_executions: [0; crate::sono_gcc::REGION_SIZE_BUCKET_COUNT],
             sono_gcc_region_size_cut_calls: [0; crate::sono_gcc::REGION_SIZE_BUCKET_COUNT],
             sono_gcc_small_region_bypasses: [0; crate::sono_gcc::REGION_SIZE_BUCKET_COUNT],
@@ -825,30 +820,16 @@ impl<'a> WatchVm<'a> {
                 if let Some(function) = jit_bridge::lookup(entry) {
                     return self.execute_jit(function, graph, refs);
                 }
-                #[cfg(windows)]
-                if let Some(cb) = self
-                    .sono_gcc_program
-                    .as_deref()
-                    .and_then(|p| p.callback(entry))
-                {
-                    return self.execute_sono_gcc_callback(cb, graph, refs);
+                #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
+                if let Some(program) = self.sono_gcc_program.clone() {
+                    if let Some(function) = program.native.function(entry) {
+                        return self.execute_jit(function, graph, refs);
+                    }
                 }
                 return self.eval_compiled(graph, entry, refs);
             }
         }
-        let result = self.eval(entry);
-        if self.collect_accounting {
-            for touched in &self.sono_gcc_touched_functions[..self.sono_gcc_touched_function_count]
-            {
-                let index = usize::from(*touched);
-                let count = self.sono_gcc_function_counts[index];
-                let name = crate::sono_gcc::native_function_name(index);
-                *self.function_counts.entry(name.to_owned()).or_default() += count;
-                self.sono_gcc_function_counts[index] = 0;
-            }
-            self.sono_gcc_touched_function_count = 0;
-        }
-        result
+        self.eval(entry)
     }
 
     pub fn evaluation_count(&self) -> usize {
@@ -856,9 +837,6 @@ impl<'a> WatchVm<'a> {
     }
 
     fn eval(&mut self, index: usize) -> Result<f64> {
-        if let Some(result) = self.try_sono_gcc_region(index) {
-            return result.map(watch_single);
-        }
         self.evaluations += 1;
         if self.evaluations > self.max_evaluations {
             bail!("Watch execution exceeded the evaluation limit");
@@ -968,121 +946,6 @@ impl<'a> WatchVm<'a> {
             }
         }
         result
-    }
-
-    fn try_sono_gcc_region(&mut self, index: usize) -> Option<Result<f64>> {
-        if self.context.execution_trace.is_some()
-            || self.diagnostics.is_some()
-            || self.trace_draws
-            || self.capture_draw_argument_values
-        {
-            return None;
-        }
-        let dispatch_started = self.profiling.then(std::time::Instant::now);
-        // SAFETY: `self.sono_gcc_program` is never mutated or dropped while evaluating
-        // a Watch callback; only `set_sono_gcc_program` writes it outside execution.
-        let program_ptr = Arc::as_ptr(self.sono_gcc_program.as_ref()?);
-        let region = unsafe { &*program_ptr }.region_ref(index)?;
-        if region.compiled_nodes.len() < crate::sono_gcc::MIN_NATIVE_REGION_NODES {
-            if self.profiling {
-                self.sono_gcc_small_region_bypasses[region.size_bucket()] += 1;
-            }
-            if let Some(started) = dispatch_started {
-                self.sono_gcc_region_dispatch_time += started.elapsed();
-            }
-            return None;
-        }
-        let base_depth = self.depth;
-        if self
-            .evaluations
-            .checked_add(region.metrics.evaluations)
-            .is_none_or(|total| total > self.max_evaluations)
-            || base_depth.saturating_add(region.metrics.max_depth) >= MAX_CALL_DEPTH
-        {
-            if let Some(started) = dispatch_started {
-                self.sono_gcc_region_dispatch_time += started.elapsed();
-            }
-            return None;
-        }
-
-        let mut inline_inputs = [0.0_f64; crate::sono_gcc::INLINE_REGION_INPUTS];
-        let mut overflow_inputs = Vec::new();
-        let inputs: &mut [f64] = if region.cut_nodes.len() <= inline_inputs.len() {
-            &mut inline_inputs[..region.cut_nodes.len()]
-        } else {
-            self.sono_gcc_overflow_input_regions += 1;
-            overflow_inputs.resize(region.cut_nodes.len(), 0.0);
-            &mut overflow_inputs
-        };
-        let cut_started = self.profiling.then(std::time::Instant::now);
-        let mut cut_error = None;
-        for ((&node, &relative_depth), value) in region
-            .cut_nodes
-            .iter()
-            .zip(&region.cut_depths)
-            .zip(inputs.iter_mut())
-        {
-            self.sono_gcc_vm_to_native_cut_calls += 1;
-            if self.profiling {
-                if let Some(operation) = self.nodes.get(node).and_then(|node| node.func.as_deref())
-                {
-                    *self
-                        .sono_gcc_cut_operation_counts
-                        .entry(operation)
-                        .or_default() += 1;
-                }
-            }
-            self.depth = base_depth + relative_depth;
-            let result = self.eval(node);
-            self.depth = base_depth;
-            match result {
-                Ok(result) => *value = result,
-                Err(error) => {
-                    cut_error = Some(error);
-                    break;
-                }
-            }
-        }
-        if let Some(started) = cut_started {
-            self.sono_gcc_vm_cut_evaluation_time += started.elapsed();
-        }
-        if let Some(error) = cut_error {
-            if let Some(started) = dispatch_started {
-                self.sono_gcc_region_dispatch_time += started.elapsed();
-            }
-            return Some(Err(error));
-        }
-
-        self.evaluations += region.metrics.compiled_evaluations;
-        if self.profiling {
-            self.profile_function_dispatches += region.function_dispatch_count;
-        }
-        if self.collect_accounting {
-            for &(operation, count) in &region.function_counts {
-                let index = usize::from(operation);
-                if self.sono_gcc_function_counts[index] == 0 {
-                    self.sono_gcc_touched_functions[self.sono_gcc_touched_function_count] =
-                        operation;
-                    self.sono_gcc_touched_function_count += 1;
-                }
-                self.sono_gcc_function_counts[index] += count;
-            }
-        }
-        self.sono_gcc_regions_executed += 1;
-        if self.profiling {
-            let bucket = region.size_bucket();
-            self.sono_gcc_region_size_executions[bucket] += 1;
-            self.sono_gcc_region_size_cut_calls[bucket] += region.cut_nodes.len() as u64;
-        }
-        let native_started = self.profiling.then(std::time::Instant::now);
-        let result = region.run(inputs);
-        if let Some(started) = native_started {
-            self.sono_gcc_native_execution_time += started.elapsed();
-        }
-        if let Some(started) = dispatch_started {
-            self.sono_gcc_region_dispatch_time += started.elapsed();
-        }
-        Some(Ok(result))
     }
 
     fn arg(&mut self, node_index: usize, arg_index: usize) -> Result<f64> {
@@ -3339,355 +3202,6 @@ impl<'a> WatchVm<'a> {
         self.memory_set_untraced(block, slot, value, node)
     }
 
-    #[cfg(windows)]
-    fn execute_sono_gcc_callback(
-        &mut self,
-        callback: crate::sono_gcc::NativeCallback,
-        graph: &CompiledWatchGraph,
-        refs: FastReadRefs<'_>,
-    ) -> Result<f64> {
-        struct CfgHostState<'vm, 'a, 'r> {
-            vm: &'vm mut WatchVm<'a>,
-            graph: &'r CompiledWatchGraph,
-            refs: FastReadRefs<'r>,
-            last_error: Option<anyhow::Error>,
-        }
-        unsafe extern "C" fn cfg_eval_node(
-            ctx: *mut crate::sono_gcc::WatchHostCtx,
-            node: usize,
-            out: *mut f64,
-        ) -> i32 {
-            let ctx_ref = &mut *ctx;
-            let state = &mut *(ctx_ref.host_ptr as *mut CfgHostState<'_, '_, '_>);
-            let prev_block_depth = state.vm.block_depth;
-            state.vm.block_depth = ctx_ref.block_depth;
-            let res = state.vm.eval_compiled(state.graph, node, state.refs);
-            state.vm.block_depth = prev_block_depth;
-            match res {
-                Ok(v) => {
-                    *out = v;
-                    0
-                }
-                Err(err) if err.is::<BreakUnwind>() => {
-                    if let Some((target, val)) = state.vm.break_signal.take() {
-                        ctx_ref.break_target = target;
-                        ctx_ref.break_value = watch_single(val);
-                        *out = ctx_ref.break_value;
-                        0
-                    } else {
-                        state.last_error = Some(err);
-                        2
-                    }
-                }
-                Err(err) => {
-                    state.last_error = Some(err);
-                    2
-                }
-            }
-        }
-        unsafe extern "C" fn cfg_mem_get(
-            host_ptr: *mut core::ffi::c_void,
-            block: i64,
-            slot: usize,
-            out: *mut f64,
-        ) -> i32 {
-            let state = &mut *(host_ptr as *mut CfgHostState<'_, '_, '_>);
-            *out = state.vm.memory_get_fast(block, slot, state.refs);
-            0
-        }
-        unsafe extern "C" fn cfg_mem_set(
-            host_ptr: *mut core::ffi::c_void,
-            block: i64,
-            slot: usize,
-            value: f64,
-        ) -> i32 {
-            let state = &mut *(host_ptr as *mut CfgHostState<'_, '_, '_>);
-            match state.vm.memory_set_fast(block, slot, value, 0) {
-                Ok(()) => 0,
-                Err(err) => {
-                    state.last_error = Some(err);
-                    2
-                }
-            }
-        }
-
-        let (entity_mem_ptr, entity_mem_len) =
-            if watch_block_write_allowed(ENTITY_MEMORY_BLOCK, self.context.lifecycle_stage)
-                == Some(false)
-            {
-                (core::ptr::null_mut(), 0)
-            } else {
-                self.memory
-                    .ensure_entity_mem_mut_view(self.context.entity_memory_length)
-            };
-        let (entity_data_row_ptr, entity_data_row_len) = {
-            let length = self
-                .context
-                .entity_data_length
-                .unwrap_or(LEGACY_ENTITY_DATA_LENGTH);
-            if self.context.has_entity_data {
-                if let (Some(id), Some(slice)) = (self.context.entity_id, refs.entity_data_array) {
-                    if let Some(start) = id.checked_mul(length) {
-                        if start <= slice.len() {
-                            let end = start.saturating_add(length).min(slice.len());
-                            let row = &slice[start..end];
-                            (row.as_ptr(), row.len())
-                        } else {
-                            (core::ptr::null(), 0)
-                        }
-                    } else {
-                        (core::ptr::null(), 0)
-                    }
-                } else {
-                    (core::ptr::null(), 0)
-                }
-            } else {
-                (core::ptr::null(), 0)
-            }
-        };
-        let (entity_shared_row_ptr, entity_shared_row_len) = {
-            let length = self
-                .context
-                .entity_shared_memory_length
-                .unwrap_or(LEGACY_ENTITY_SHARED_MEMORY_LENGTH);
-            if self.context.has_entity_shared_memory {
-                if let (Some(id), Some(slice)) =
-                    (self.context.entity_id, refs.entity_shared_memory_array)
-                {
-                    if let Some(start) = id.checked_mul(length) {
-                        if start <= slice.len() {
-                            let end = start.saturating_add(length).min(slice.len());
-                            let row = &slice[start..end];
-                            (row.as_ptr(), row.len())
-                        } else {
-                            (core::ptr::null(), 0)
-                        }
-                    } else {
-                        (core::ptr::null(), 0)
-                    }
-                } else {
-                    (core::ptr::null(), 0)
-                }
-            } else {
-                (core::ptr::null(), 0)
-            }
-        };
-        let mem = crate::sono_gcc::WatchMemView {
-            temp: if self.temp_fast_enabled {
-                self.temp_fast.as_mut_ptr()
-            } else {
-                core::ptr::null_mut()
-            },
-            temp_len: if self.temp_fast_enabled {
-                self.temp_fast.len()
-            } else {
-                0
-            },
-            entity_mem: entity_mem_ptr,
-            entity_mem_len,
-            entity_mem_block: if entity_mem_ptr.is_null() {
-                i64::MIN
-            } else {
-                ENTITY_MEMORY_BLOCK
-            },
-            entity_data: refs
-                .entity_data_array
-                .map_or(core::ptr::null(), |s| s.as_ptr()),
-            entity_data_len: refs.entity_data_array.map_or(0, |s| s.len()),
-            entity_info: refs
-                .entity_info_array
-                .map_or(core::ptr::null(), |s| s.as_ptr()),
-            entity_info_len: refs.entity_info_array.map_or(0, |s| s.len()),
-            entity_shared: refs
-                .entity_shared_memory_array
-                .map_or(core::ptr::null_mut(), |s| s.as_ptr() as *mut f64),
-            entity_shared_len: refs.entity_shared_memory_array.map_or(0, |s| s.len()),
-            entity_shared_writable: 0,
-            engine_rom: self.context.engine_rom.as_ptr(),
-            engine_rom_len: self.context.engine_rom.len(),
-            runtime_bg: refs
-                .runtime_background
-                .map_or(core::ptr::null(), |s| s.as_ptr()),
-            runtime_bg_len: refs.runtime_background.map_or(0, |s| s.len()),
-            entity_data_row: entity_data_row_ptr,
-            entity_data_row_len,
-            entity_shared_row: entity_shared_row_ptr,
-            entity_shared_row_len,
-        };
-        let dispatch_started = self.profiling.then(std::time::Instant::now);
-        let max_evaluations = self.max_evaluations;
-        let initial_evaluations = self.evaluations;
-        let initial_block_depth = self.block_depth;
-        let mut host_state = CfgHostState {
-            vm: self,
-            graph,
-            refs,
-            last_error: None,
-        };
-        let mut ctx = crate::sono_gcc::WatchHostCtx {
-            mem,
-            eval_node: cfg_eval_node,
-            mem_get: cfg_mem_get,
-            mem_set: cfg_mem_set,
-            evaluations: initial_evaluations,
-            max_evaluations,
-            break_target: 0,
-            break_value: 0.0,
-            block_depth: initial_block_depth,
-            host_ptr: (&mut host_state as *mut CfgHostState<'_, '_, '_>).cast(),
-        };
-        let mut out = 0.0_f64;
-        let status = unsafe { callback(&mut ctx, &mut out) };
-        let vm = host_state.vm;
-        // Compiled code writes Temporary Memory in place without raising the
-        // high-water mark, so clear all of it before the next callback.
-        if vm.temp_fast_enabled {
-            vm.temp_high_water = vm.temp_fast.len();
-        }
-        if status != 0 {
-            if let Some(err) = host_state.last_error {
-                return Err(err);
-            }
-            bail!(
-                "Sono-GCC callback execution failed or exceeded evaluation limit (status {status}, evals {}/{})",
-                ctx.evaluations,
-                ctx.max_evaluations
-            );
-        }
-        vm.evaluations = ctx.evaluations;
-        vm.sono_gcc_regions_executed += 1;
-        if let Some(started) = dispatch_started {
-            let elapsed = started.elapsed();
-            vm.sono_gcc_region_dispatch_time += elapsed;
-            vm.sono_gcc_native_execution_time += elapsed;
-        }
-        Ok(watch_single(out))
-    }
-
-    fn try_sono_gcc_region_compiled(
-        &mut self,
-        graph: &CompiledWatchGraph,
-        index: usize,
-        refs: FastReadRefs<'_>,
-    ) -> Option<Result<f64>> {
-        let is_outermost = self.sono_gcc_active_depth == 0;
-        let dispatch_started = (self.profiling && is_outermost).then(std::time::Instant::now);
-        // SAFETY: `self.sono_gcc_program` is never mutated or dropped while evaluating
-        // a Watch callback; only `set_sono_gcc_program` writes it outside execution.
-        let program_ptr = Arc::as_ptr(self.sono_gcc_program.as_ref()?);
-        let region = unsafe { &*program_ptr }.region_ref(index)?;
-        if !region.is_profitable_vs_eval_compiled() {
-            if self.profiling {
-                self.sono_gcc_small_region_bypasses[region.size_bucket()] += 1;
-            }
-            if let Some(started) = dispatch_started {
-                self.sono_gcc_region_dispatch_time += started.elapsed();
-            }
-            return None;
-        }
-        let base_depth = self.depth;
-        if self
-            .evaluations
-            .checked_add(region.metrics.evaluations)
-            .is_none_or(|total| total > self.max_evaluations)
-            || base_depth.saturating_add(region.metrics.max_depth) >= MAX_CALL_DEPTH
-        {
-            if let Some(started) = dispatch_started {
-                self.sono_gcc_region_dispatch_time += started.elapsed();
-            }
-            return None;
-        }
-
-        self.sono_gcc_active_depth += 1;
-        let mut inline_inputs = [0.0_f64; crate::sono_gcc::INLINE_REGION_INPUTS];
-        let mut used_overflow = false;
-        let cut_count = region.cut_nodes.len();
-        let mut overflow_buf = if cut_count > inline_inputs.len() {
-            used_overflow = true;
-            self.sono_gcc_overflow_input_regions += 1;
-            let mut buf = std::mem::take(&mut self.sono_gcc_overflow_inputs);
-            buf.clear();
-            buf.resize(cut_count, 0.0);
-            Some(buf)
-        } else {
-            None
-        };
-        let inputs: &mut [f64] = match overflow_buf.as_mut() {
-            Some(buf) => buf.as_mut_slice(),
-            None => &mut inline_inputs[..cut_count],
-        };
-        let cut_started = (self.profiling && is_outermost).then(std::time::Instant::now);
-        let mut cut_error = None;
-        for ((&node, &relative_depth), value) in region
-            .cut_nodes
-            .iter()
-            .zip(&region.cut_depths)
-            .zip(inputs.iter_mut())
-        {
-            self.sono_gcc_vm_to_native_cut_calls += 1;
-            if self.profiling {
-                if let Some(operation) = self.nodes.get(node).and_then(|node| node.func.as_deref())
-                {
-                    *self
-                        .sono_gcc_cut_operation_counts
-                        .entry(operation)
-                        .or_default() += 1;
-                }
-            }
-            self.depth = base_depth + relative_depth;
-            let result = self.eval_compiled(graph, node, refs);
-            self.depth = base_depth;
-            match result {
-                Ok(result) => *value = result,
-                Err(error) => {
-                    cut_error = Some(error);
-                    break;
-                }
-            }
-        }
-        if let Some(started) = cut_started {
-            self.sono_gcc_vm_cut_evaluation_time += started.elapsed();
-        }
-        if let Some(error) = cut_error {
-            if used_overflow {
-                if let Some(buf) = overflow_buf {
-                    self.sono_gcc_overflow_inputs = buf;
-                }
-            }
-            self.sono_gcc_active_depth -= 1;
-            if let Some(started) = dispatch_started {
-                self.sono_gcc_region_dispatch_time += started.elapsed();
-            }
-            return Some(Err(error));
-        }
-
-        self.evaluations += region.metrics.compiled_evaluations;
-        if self.profiling {
-            self.profile_function_dispatches += region.function_dispatch_count;
-        }
-        self.sono_gcc_regions_executed += 1;
-        if self.profiling {
-            let bucket = region.size_bucket();
-            self.sono_gcc_region_size_executions[bucket] += 1;
-            self.sono_gcc_region_size_cut_calls[bucket] += cut_count as u64;
-        }
-        let native_started = (self.profiling && is_outermost).then(std::time::Instant::now);
-        let result = region.run(inputs);
-        if let Some(started) = native_started {
-            self.sono_gcc_native_execution_time += started.elapsed();
-        }
-        if used_overflow {
-            if let Some(buf) = overflow_buf {
-                self.sono_gcc_overflow_inputs = buf;
-            }
-        }
-        self.sono_gcc_active_depth -= 1;
-        if let Some(started) = dispatch_started {
-            self.sono_gcc_region_dispatch_time += started.elapsed();
-        }
-        Some(Ok(result))
-    }
-
     fn eval_compiled(
         &mut self,
         graph: &CompiledWatchGraph,
@@ -3706,13 +3220,6 @@ impl<'a> WatchVm<'a> {
                 bail!("Watch execution exceeded the recursion limit at node {index}");
             }
             return Ok(f64::from_bits(node.payload));
-        }
-        if let Some(program) = self.sono_gcc_program.as_deref() {
-            if program.has_region(index) {
-                if let Some(result) = self.try_sono_gcc_region_compiled(graph, index, refs) {
-                    return result.map(watch_single);
-                }
-            }
         }
         if node.op == WatchOp::GetConst {
             // Accounts for Get + Const(block) + Const(slot) identically to eval_compiled.

@@ -1,22 +1,36 @@
-//! Browser only, experimental and off by default: runs Watch-to-WASM JIT callbacks
-//! against this runtime.
+//! Experimental and off by default: runs compiled Watch callbacks against this
+//! runtime, in the browser (Watch-to-WASM JIT) and on the desktop (the same
+//! code compiled natively, see `native_jit.rs`).
 //!
-//! The JIT module shares this module's memory. It reads Temporary, Entity Memory,
+//! Compiled code shares this process's memory. It reads Temporary, Entity Memory,
 //! the shared entity arrays and Engine ROM directly, at the locations in [`Ctx`],
 //! and calls the `sono_jit_*` exports for everything else. Writes to anything but
 //! Temporary and Entity Memory go through the runtime, which applies block policy.
 
 use super::*;
-use std::cell::{Cell, RefCell, UnsafeCell};
+use std::cell::{Cell, UnsafeCell};
 
 /// Layout fixed by the emitter: the callback's result, then a (base, length) pair
 /// per directly readable block, then the arguments of a `Draw`.
 #[repr(C, align(8))]
-struct Ctx {
+pub(super) struct Ctx {
     result: f32,
     padding: u32,
-    slabs: [u32; 10],
-    draw: [f32; 14],
+    pub(super) slabs: [usize; 14],
+    pub(super) draw: [f32; 14],
+    /// The module's globals, for native code; WebAssembly keeps its own.
+    pub(super) globals: [i32; 4],
+}
+
+/// Global indices the emitter uses.
+pub(super) const GLOBAL_EVAL_LIMIT: usize = 2;
+pub(super) const GLOBAL_STATUS: usize = 3;
+pub(super) const GLOBAL_CONTEXT: usize = 4;
+pub(super) const GLOBAL_DRAW: usize = 18;
+
+/// Where native code keeps the emitter's integer global `index`.
+pub(super) fn global_offset(index: usize) -> i32 {
+    (core::mem::offset_of!(Ctx, globals) + index.min(3) * 4) as i32
 }
 
 const SLAB_TEMP: usize = 0;
@@ -24,6 +38,8 @@ const SLAB_ENTITY_MEMORY: usize = 1;
 const SLAB_ENTITY_DATA: usize = 2;
 const SLAB_ENTITY_SHARED: usize = 3;
 const SLAB_ROM: usize = 4;
+const SLAB_OWN_DATA: usize = 5;
+const SLAB_OWN_SHARED: usize = 6;
 
 struct Host {
     vm: *mut core::ffi::c_void,
@@ -32,6 +48,12 @@ struct Host {
     error: Option<anyhow::Error>,
 }
 
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static REGISTRY: std::cell::RefCell<Registry> = std::cell::RefCell::new(Registry::default());
+}
+
+#[cfg(target_arch = "wasm32")]
 #[derive(Default)]
 struct Registry {
     /// Changes whenever the engine does, so stale code is never installed.
@@ -42,10 +64,15 @@ struct Registry {
 
 thread_local! {
     static CTX: UnsafeCell<Ctx> = const {
-        UnsafeCell::new(Ctx { result: 0.0, padding: 0, slabs: [0; 10], draw: [0.0; 14] })
+        UnsafeCell::new(Ctx {
+            result: 0.0,
+            padding: 0,
+            slabs: [0; 14],
+            draw: [0.0; 14],
+            globals: [0; 4],
+        })
     };
     static HOST: Cell<*mut Host> = const { Cell::new(core::ptr::null_mut()) };
-    static REGISTRY: RefCell<Registry> = RefCell::new(Registry::default());
 }
 
 fn ctx() -> *mut Ctx {
@@ -55,6 +82,7 @@ fn ctx() -> *mut Ctx {
 /// The interpreter's limit on evaluations per callback.
 pub const EVALUATION_LIMIT: u32 = super::MAX_EVALUATIONS as u32;
 
+#[cfg(target_arch = "wasm32")]
 /// Address of the context, and byte offset of the `Draw` arguments within it.
 pub fn context_address() -> (u32, u32) {
     (
@@ -63,6 +91,7 @@ pub fn context_address() -> (u32, u32) {
     )
 }
 
+#[cfg(target_arch = "wasm32")]
 /// Forget installed callbacks. Returns the generation code must be compiled for.
 pub fn reset() -> u32 {
     REGISTRY.with(|registry| {
@@ -73,10 +102,12 @@ pub fn reset() -> u32 {
     })
 }
 
+#[cfg(target_arch = "wasm32")]
 pub fn generation() -> u32 {
     REGISTRY.with(|registry| registry.borrow().generation)
 }
 
+#[cfg(target_arch = "wasm32")]
 /// Use the function at `table_index` for the callback at `entry`, unless the
 /// engine has changed since it was compiled.
 pub fn install(generation: u32, entry: u32, table_index: u32) -> bool {
@@ -94,6 +125,7 @@ pub fn install(generation: u32, entry: u32, table_index: u32) -> bool {
     })
 }
 
+#[cfg(target_arch = "wasm32")]
 pub(super) fn lookup(entry: usize) -> Option<usize> {
     REGISTRY.with(|registry| {
         registry
@@ -129,8 +161,8 @@ fn with_host<R: Default>(
 fn set_slab(index: usize, pointer: *const f64, length: usize) {
     // SAFETY: the context is only touched from this thread, and not across a call.
     unsafe {
-        (*ctx()).slabs[2 * index] = pointer as u32;
-        (*ctx()).slabs[2 * index + 1] = length as u32;
+        (*ctx()).slabs[2 * index] = pointer as usize;
+        (*ctx()).slabs[2 * index + 1] = length;
     }
 }
 
@@ -170,6 +202,34 @@ impl WatchVm<'_> {
             });
             set_slab(index, pointer, length);
         }
+        // The current entity's data and shared memory, as `Get` would find them.
+        let context = &self.context;
+        for (index, values, present, length) in [
+            (
+                SLAB_OWN_DATA,
+                refs.entity_data_array,
+                context.has_entity_data,
+                context
+                    .entity_data_length
+                    .unwrap_or(LEGACY_ENTITY_DATA_LENGTH),
+            ),
+            (
+                SLAB_OWN_SHARED,
+                refs.entity_shared_memory_array,
+                context.has_entity_shared_memory,
+                context
+                    .entity_shared_memory_length
+                    .unwrap_or(LEGACY_ENTITY_SHARED_MEMORY_LENGTH),
+            ),
+        ] {
+            let own = values.filter(|_| present).and_then(|values| {
+                let start = context.entity_id?.checked_mul(length)?;
+                values.get(start..start.checked_add(length)?)
+            });
+            let (pointer, length) =
+                own.map_or((core::ptr::null(), 0), |own| (own.as_ptr(), own.len()));
+            set_slab(index, pointer, length);
+        }
         set_slab(
             SLAB_ROM,
             self.context.engine_rom.as_ptr(),
@@ -179,7 +239,8 @@ impl WatchVm<'_> {
 
     pub(super) fn execute_jit(
         &mut self,
-        function: usize,
+        #[cfg(target_arch = "wasm32")] function: usize,
+        #[cfg(not(target_arch = "wasm32"))] function: extern "C" fn(*mut Ctx) -> i32,
         graph: &CompiledWatchGraph,
         refs: FastReadRefs<'_>,
     ) -> Result<f64> {
@@ -194,9 +255,17 @@ impl WatchVm<'_> {
         let previous = HOST.with(|slot| slot.replace(&mut host));
         // SAFETY: `function` is the table index of an exported `() -> i32`
         // callback, installed by the host for this engine.
+        #[cfg(target_arch = "wasm32")]
         let status = unsafe {
             let callback: extern "C" fn() -> i32 = core::mem::transmute(function);
             callback()
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let status = {
+            let limit = i32::try_from(self.max_evaluations).unwrap_or(i32::MAX);
+            // SAFETY: the context is only touched from this thread.
+            unsafe { (*ctx()).globals[GLOBAL_EVAL_LIMIT] = limit };
+            function(ctx())
         };
         HOST.with(|slot| slot.set(previous));
         // Compiled code may have written any part of the published Temporary block.
