@@ -167,6 +167,9 @@ async function main() {
       error = `missing export ${exportName}`;
     } else {
       try {
+        // Every callback gets the whole budget: one run leaves nothing behind.
+        exp.eval_limit.value = 1_000;
+        for (let repeat = 0; repeat < 200; repeat += 1) fn();
         status = fn();
         actual = new Float32Array(memory.buffer, 0, 1)[0];
       } catch (e) {

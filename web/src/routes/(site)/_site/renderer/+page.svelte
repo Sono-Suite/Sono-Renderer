@@ -283,6 +283,17 @@
   let optInDirectPreview = $state(true);
   let optInRenderPrefetch = $state(true);
   let optInCompiledFastPath = $state(true);
+  let optInCompiledLogic = $state(false);
+  let compiledCallbacks = $state(0);
+  // Compilation finishes in the background, so its state is read while the option is on.
+  $effect(() => {
+    compiledCallbacks = 0;
+    if (!optInCompiledLogic) return;
+    const timer = setInterval(() => {
+      void client?.compiledLogicCallbacks().then((count) => { compiledCallbacks = count; }).catch(() => {});
+    }, 1000);
+    return () => clearInterval(timer);
+  });
   let lastExport = $state<ExportResult>();
   let streamToFile = $state(false);
   let savePickerSupported = $state(false);
@@ -506,7 +517,8 @@
           previewFpsMode,
           optInDirectPreview,
           optInRenderPrefetch,
-          optInCompiledFastPath
+          optInCompiledFastPath,
+          optInCompiledLogic
         })
       );
     } catch { /* Storage can be disabled; the current page setting still works. */ }
@@ -576,11 +588,13 @@
         if (typeof p.optInDirectPreview === 'boolean') optInDirectPreview = p.optInDirectPreview;
         if (typeof p.optInRenderPrefetch === 'boolean') optInRenderPrefetch = p.optInRenderPrefetch;
         if (typeof p.optInCompiledFastPath === 'boolean') optInCompiledFastPath = p.optInCompiledFastPath;
+        if (typeof p.optInCompiledLogic === 'boolean') optInCompiledLogic = p.optInCompiledLogic;
       }
     } catch { /* An invalid preference does not prevent the renderer from opening. */ }
     void applyDefaultContainer();
     mediaRecorderSupported = typeof MediaRecorder !== 'undefined' && typeof HTMLCanvasElement !== 'undefined' && typeof HTMLCanvasElement.prototype.captureStream === 'function';
     client = new RendererWorkerClient(base);
+    if (optInCompiledLogic) void client.setCompiledLogic(true).catch(() => {});
     void client.watermarkConfigSupported().then((supported) => { watermarkRuntimeSupported = supported; }, () => { watermarkRuntimeSupported = false; });
     void client.pjsekaiBackgroundSupported().then((supported) => { pjsekaiSupported = supported; }, () => { pjsekaiSupported = false; });
     void loading.run('init', 'Starting renderer…', () => client?.ready).catch(() => {});
@@ -1144,6 +1158,8 @@
     optInDirectPreview = true;
     optInRenderPrefetch = true;
     optInCompiledFastPath = true;
+    optInCompiledLogic = false;
+    void client?.setCompiledLogic(false).catch(() => {});
     exportContainerChosen = false;
     exportContainer = 'webm';
     exportCodec = 'vp9';
@@ -1492,7 +1508,7 @@
     presentationState = frame.presentationState;
     frameTimings = frame.timings ? { ...frame.timings, presentationMs: performance.now() - presentationStarted } : undefined;
     backendDiagnostic = frame.backendReason ?? (frame.backend === 'webgpu' ? `WebGPU adapter: ${frame.adapterInfo}` : 'CPU renderer selected.');
-    status = `Rendered frame ${frame.summary.frame_index} at ${frame.summary.time_seconds.toFixed(3)} seconds using the Watch interpreter and ${frame.backend === 'webgpu' ? 'WebGPU' : 'CPU'} rasterizer.`;
+    status = `Rendered frame ${frame.summary.frame_index} at ${frame.summary.time_seconds.toFixed(3)} seconds using ${compiledCallbacks ? 'compiled chart logic' : 'the Watch interpreter'} and ${frame.backend === 'webgpu' ? 'WebGPU' : 'CPU'} rasterizer.`;
     if (effectPlayer) await effectPlayer.dispatch(frame.audioEvents, audioTimeline, audioPlaybackRate);
     return frame;
   }
@@ -2901,6 +2917,14 @@
           <span class="grid gap-1">
             <strong class="font-semibold">Watch compiled fast path</strong>
             <small class="text-sm text-slate-600 dark:text-slate-300">Disables per-node VM accounting so <code>CompiledWatchGraph::eval_compiled</code> executes every frame (~6.5× faster on dense charts like DisplayHolic). Uncheck only for per-node diagnostics.</small>
+          </span>
+        </label>
+        <label class="flex items-start gap-3 rounded-lg border border-slate-300 bg-white/80 p-3 dark:border-slate-700 dark:bg-slate-900/60">
+          <input class="mt-1" type="checkbox" bind:checked={optInCompiledLogic} onchange={() => { persistRenderSettings(); void client?.setCompiledLogic(optInCompiledLogic).catch(() => {}); }} disabled={busy && !playing} data-compiled-logic />
+          <span class="grid gap-1">
+            <strong class="font-semibold">Compiled chart logic (experimental, off by default)</strong>
+            <small class="text-sm text-slate-600 dark:text-slate-300">Compiles the engine to WebAssembly in the background and uses it for the preview once ready. Typical frames on dense charts are faster; the slowest frames can be slower. Needs the compiled fast path.</small>
+            {#if optInCompiledLogic}<small class="text-sm font-semibold" data-compiled-logic-state>{compiledCallbacks ? `In use (${compiledCallbacks} callbacks compiled)` : 'Waiting for the compiled engine…'}</small>{/if}
           </span>
         </label>
         <label class="flex items-start gap-3 rounded-lg border border-slate-300 bg-white/80 p-3 dark:border-slate-700 dark:bg-slate-900/60">

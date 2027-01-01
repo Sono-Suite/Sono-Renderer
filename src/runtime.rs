@@ -101,6 +101,10 @@ pub(crate) use timing::{
     build_bpm_map, temporary_memory_floor, validate_standard_timing_entity_data,
 };
 
+#[cfg(target_arch = "wasm32")]
+#[path = "runtime/jit_bridge.rs"]
+pub mod jit_bridge;
+
 #[path = "runtime/helpers.rs"]
 mod helpers;
 use helpers::{
@@ -817,6 +821,10 @@ impl<'a> WatchVm<'a> {
                     entity_info_array: eia_guard.as_deref().map(Vec::as_slice),
                     runtime_background: bg_guard.as_deref(),
                 };
+                #[cfg(target_arch = "wasm32")]
+                if let Some(function) = jit_bridge::lookup(entry) {
+                    return self.execute_jit(function, graph, refs);
+                }
                 #[cfg(windows)]
                 if let Some(cb) = self
                     .sono_gcc_program
@@ -3251,6 +3259,40 @@ impl<'a> WatchVm<'a> {
         self.memory_get_untraced(block, slot)
     }
 
+    /// `Draw` once its arguments are known, for the compiled paths.
+    fn push_draw(&mut self, vals: &[f64; 14], count: usize, node: usize) -> Result<f64> {
+        if vals[0] == -1.0 {
+            return Ok(0.0);
+        }
+        let sprite_id = integer(vals[0], "sprite id")?;
+        let sprite_id = u32::try_from(sprite_id).context("sprite id is outside u32 range")?;
+        self.display_list.sprites.push(SpriteDraw {
+            sprite_id,
+            corners: [
+                [vals[1], vals[2]],
+                [vals[3], vals[4]],
+                [vals[5], vals[6]],
+                [vals[7], vals[8]],
+            ],
+            z: if count == 14 {
+                [vals[9], vals[11], vals[12], vals[13]]
+            } else {
+                [vals[9]; 4]
+            },
+            alpha: vals[10],
+            source_uv: full_source_uv(),
+            provenance: Some(DrawProvenance {
+                entity_id: self.context.entity_id,
+                archetype: self.context.entity_archetype.clone(),
+                callback: self.context.callback_name.clone(),
+                callback_node: self.context.callback_node,
+                draw_node: node,
+            }),
+            trace: None,
+        });
+        Ok(0.0)
+    }
+
     #[inline(always)]
     fn memory_set_fast(&mut self, block: i64, slot: usize, value: f64, node: usize) -> Result<()> {
         if self.temp_fast_enabled
@@ -4389,37 +4431,7 @@ impl<'a> WatchVm<'a> {
                 for (i, &child) in args.iter().enumerate() {
                     vals[i] = self.eval_compiled_arg(graph, child, refs)?;
                 }
-                if vals[0] == -1.0 {
-                    return Ok(0.0);
-                }
-                let sprite_id = integer(vals[0], "sprite id")?;
-                let sprite_id =
-                    u32::try_from(sprite_id).context("sprite id is outside u32 range")?;
-                self.display_list.sprites.push(SpriteDraw {
-                    sprite_id,
-                    corners: [
-                        [vals[1], vals[2]],
-                        [vals[3], vals[4]],
-                        [vals[5], vals[6]],
-                        [vals[7], vals[8]],
-                    ],
-                    z: if count == 14 {
-                        [vals[9], vals[11], vals[12], vals[13]]
-                    } else {
-                        [vals[9]; 4]
-                    },
-                    alpha: vals[10],
-                    source_uv: full_source_uv(),
-                    provenance: Some(DrawProvenance {
-                        entity_id: self.context.entity_id,
-                        archetype: self.context.entity_archetype.clone(),
-                        callback: self.context.callback_name.clone(),
-                        callback_node: self.context.callback_node,
-                        draw_node: index,
-                    }),
-                    trace: None,
-                });
-                Ok(0.0)
+                self.push_draw(&vals, count, index)
             }
             WatchOp::Const | WatchOp::GetConst | WatchOp::SetConst | WatchOp::Generic => {
                 self.eval(index)

@@ -214,6 +214,17 @@ export class RendererWorkerClient {
     };
   }
 
+  /** Experimental: compile chart logic for each loaded engine, in the background. */
+  async setCompiledLogic(enabled: boolean): Promise<void> {
+    await this.ready;
+    await this.send('set_compiled_logic', { enabled });
+  }
+
+  /** How many callbacks are running compiled; 0 until compilation has finished. */
+  async compiledLogicCallbacks(): Promise<number> {
+    return this.send('compiled_logic_callbacks', {}) as Promise<number>;
+  }
+
   async loadEngine(file: File): Promise<void> {
     return this.loadFile('load_engine', file);
   }

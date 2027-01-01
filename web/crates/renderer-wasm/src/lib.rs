@@ -326,6 +326,32 @@ impl RendererSession {
             .map_err(js_error)
     }
 
+    /// Experimental compiled chart logic. `jit_compile` produces the module for
+    /// the loaded engine; the host instantiates it and installs each callback.
+    pub fn jit_compile(&self) -> Vec<u8> {
+        self.renderer.jit_module().unwrap_or_default()
+    }
+
+    /// Changes with the engine; code compiled for an earlier one is refused.
+    pub fn jit_generation(&self) -> u32 {
+        renderer_core::jit::generation()
+    }
+
+    /// `[context address, draw argument offset, evaluation limit]`.
+    pub fn jit_context(&self) -> Vec<u32> {
+        let (address, draw_offset) = renderer_core::jit::context_address();
+        vec![address, draw_offset, renderer_core::jit::EVALUATION_LIMIT]
+    }
+
+    pub fn jit_install(&self, generation: u32, entry: u32, table_index: u32) -> bool {
+        renderer_core::jit::install(generation, entry, table_index)
+    }
+
+    /// Return every callback to the interpreter.
+    pub fn jit_reset(&self) {
+        renderer_core::jit::reset();
+    }
+
     pub fn render_frame(
         &mut self,
         frame_index: u32,

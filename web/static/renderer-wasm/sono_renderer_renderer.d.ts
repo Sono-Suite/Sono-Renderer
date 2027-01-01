@@ -29,6 +29,24 @@ export class RendererSession {
      * Store a PNG watermark image (1..=4096 px, at most 8 MiB) under `id`; replaces any earlier image with that id.
      */
     insert_watermark_asset(id: string, bytes: Uint8Array): void;
+    /**
+     * Experimental compiled chart logic. `jit_compile` produces the module for
+     * the loaded engine; the host instantiates it and installs each callback.
+     */
+    jit_compile(): Uint8Array;
+    /**
+     * `[context address, draw argument offset, evaluation limit]`.
+     */
+    jit_context(): Uint32Array;
+    /**
+     * Changes with the engine; code compiled for an earlier one is refused.
+     */
+    jit_generation(): number;
+    jit_install(generation: number, entry: number, table_index: number): boolean;
+    /**
+     * Return every callback to the interpreter.
+     */
+    jit_reset(): void;
     load_engine(bytes: Uint8Array): void;
     load_level(bytes: Uint8Array): void;
     /**
@@ -126,6 +144,11 @@ export interface InitOutput {
     readonly renderersession_gpu_instance_data_len: (a: number) => number;
     readonly renderersession_gpu_instance_data_ptr: (a: number) => number;
     readonly renderersession_insert_watermark_asset: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly renderersession_jit_compile: (a: number) => [number, number];
+    readonly renderersession_jit_context: (a: number) => [number, number];
+    readonly renderersession_jit_generation: (a: number) => number;
+    readonly renderersession_jit_install: (a: number, b: number, c: number, d: number) => number;
+    readonly renderersession_jit_reset: (a: number) => void;
     readonly renderersession_load_engine: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_load_level: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_load_next_sekai_defaults: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -159,6 +182,19 @@ export interface InitOutput {
     readonly renderersession_texture_info_json: (a: number) => [number, number, number, number];
     readonly renderersession_watermark_config_json_from_profile: (a: number, b: number, c: number) => [number, number, number, number];
     readonly renderersession_watermark_profile_json: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly __indirect_function_table: WebAssembly.Table;
+    readonly sono_jit_cos: (a: number) => number;
+    readonly sono_jit_draw: (a: number, b: number) => number;
+    readonly sono_jit_eval: (a: number) => number;
+    readonly sono_jit_log: (a: number) => number;
+    readonly sono_jit_mem_get: (a: number, b: number) => number;
+    readonly sono_jit_mem_get_shifted: (a: number, b: number, c: number, d: number) => number;
+    readonly sono_jit_mem_set: (a: number, b: number, c: number) => number;
+    readonly sono_jit_mem_set_shifted: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly sono_jit_pow: (a: number, b: number) => number;
+    readonly sono_jit_rem: (a: number, b: number) => number;
+    readonly sono_jit_sin: (a: number) => number;
+    readonly sono_jit_tan: (a: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

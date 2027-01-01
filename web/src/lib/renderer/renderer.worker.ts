@@ -146,6 +146,13 @@ let displayCanvas: OffscreenCanvas | undefined;
 let displayContext: OffscreenCanvasRenderingContext2D | null | undefined;
 let displayImage: ImageData | undefined;
 let wasmMemory: WebAssembly.Memory | undefined;
+// Experimental compiled chart logic: off unless asked for.
+let wasmExports: Record<string, unknown> | undefined;
+let wasmLocation: { moduleUrl: string; wasmUrl: string } | undefined;
+let compiledLogic = false;
+let compiledEngine: Uint8Array | undefined;
+let compileWorker: Worker | undefined;
+let compiledCallbacks = 0;
 const mvSource = new MvFrameSource();
 let mvLoaded = false;
 let mvEnabled = false;
@@ -210,11 +217,24 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         await initialize(request.basePath ?? '');
         result = true;
         break;
-      case 'load_engine':
-        requireSession().load_engine(new Uint8Array(requireBytes(request)));
+      case 'load_engine': {
+        const engine = new Uint8Array(requireBytes(request));
+        // Loading may detach the request's bytes, so the copy is taken first.
+        compiledEngine = engine.slice();
+        requireSession().load_engine(engine);
+        compileLogic();
         result = true;
         timeline.lastFrame = undefined;
         gpu?.clearTextures();
+        break;
+      }
+      case 'set_compiled_logic':
+        compiledLogic = request.enabled ?? false;
+        compileLogic();
+        result = true;
+        break;
+      case 'compiled_logic_callbacks':
+        result = compiledCallbacks;
         break;
       case 'load_next_sekai_defaults':
         if (!request.engineBytes) throw new Error('No bundled Next SEKAI engine bytes were received');
@@ -755,6 +775,41 @@ function mediaTimeSeconds(request: RendererWorkerRequest): number {
   return request.timeSeconds ?? (request.frameIndex ?? 0) / (request.fps ?? 60);
 }
 
+/**
+ * Restart compilation for the current engine and setting. The interpreter keeps
+ * rendering until the compiled callbacks arrive, and stays on any failure.
+ */
+function compileLogic(): void {
+  compileWorker?.terminate();
+  compileWorker = undefined;
+  compiledCallbacks = 0;
+  if (!session || !wasmExports) return;
+  const target = session as unknown as CompiledLogicSession;
+  if (typeof target.jit_compile !== 'function') return;
+  removeCompiledLogic(target, wasmExports);
+  if (!compiledLogic || !compiledEngine || !wasmLocation) return;
+  const generation = target.jit_generation();
+  const worker = new Worker(new URL('./compiled-logic.worker.ts', import.meta.url), { type: 'module' });
+  compileWorker = worker;
+  const finish = (reason?: unknown) => {
+    if (reason) console.warn('Compiled chart logic is unavailable; using the interpreter.', reason);
+    worker.terminate();
+    if (compileWorker === worker) compileWorker = undefined;
+  };
+  worker.onerror = (event) => finish(event.message);
+  worker.onmessage = (event: MessageEvent<{ module?: Uint8Array; error?: string }>) => {
+    const { module, error } = event.data;
+    if (!module?.length) return finish(error ?? 'no module');
+    // Queued with the requests, so that installation never splits one.
+    pending = pending.then(async () => {
+      if (compileWorker !== worker) return;
+      compiledCallbacks = await installCompiledLogic(target, wasmExports!, module, generation);
+      finish();
+    }).catch(finish);
+  };
+  worker.postMessage({ ...wasmLocation, engine: compiledEngine });
+}
+
 function requireSession(): RendererSession {
   if (!session) throw new Error('Renderer WebAssembly module is not initialized');
   return session;
@@ -896,6 +951,7 @@ function bitmapFromRgb(rgb: Uint8Array, width: number, height: number): ImageBit
   }
 }
 
+import { installCompiledLogic, removeCompiledLogic, type CompiledLogicSession } from './compiled-logic.ts';
 import { assertCompatibleRendererSession, buildRendererWasmUrls } from './wasm-compat.ts';
 
 declare const __SONO_RENDERER_WASM_JS_DIGEST__: string;
@@ -918,6 +974,8 @@ function initialize(basePath: string): Promise<void> {
         throw new Error(`Could not load the renderer: ${cause}. Check the connection and reload. In a local checkout, the WASM files may be missing; from /web, run npm run renderer:wasm.`);
       }
       const wasm = await bindings.default(wasmUrl);
+      wasmExports = wasm as unknown as Record<string, unknown>;
+      wasmLocation = { moduleUrl: moduleUrl.href, wasmUrl: wasmUrl.href };
       wasmMemory = wasm.memory;
       rendererMemory = wasm.memory;
       if (!rendererMemory) throw new Error('Renderer WebAssembly did not expose its memory export.');

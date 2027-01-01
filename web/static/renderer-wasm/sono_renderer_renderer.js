@@ -300,6 +300,51 @@ export class RendererSession {
         }
     }
     /**
+     * Experimental compiled chart logic. `jit_compile` produces the module for
+     * the loaded engine; the host instantiates it and installs each callback.
+     * @returns {Uint8Array}
+     */
+    jit_compile() {
+        const ret = wasm.renderersession_jit_compile(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * `[context address, draw argument offset, evaluation limit]`.
+     * @returns {Uint32Array}
+     */
+    jit_context() {
+        const ret = wasm.renderersession_jit_context(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Changes with the engine; code compiled for an earlier one is refused.
+     * @returns {number}
+     */
+    jit_generation() {
+        const ret = wasm.renderersession_jit_generation(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @param {number} generation
+     * @param {number} entry
+     * @param {number} table_index
+     * @returns {boolean}
+     */
+    jit_install(generation, entry, table_index) {
+        const ret = wasm.renderersession_jit_install(this.__wbg_ptr, generation, entry, table_index);
+        return ret !== 0;
+    }
+    /**
+     * Return every callback to the interpreter.
+     */
+    jit_reset() {
+        wasm.renderersession_jit_reset(this.__wbg_ptr);
+    }
+    /**
      * @param {Uint8Array} bytes
      */
     load_engine(bytes) {
@@ -806,6 +851,11 @@ const RendererSessionFinalization = (typeof FinalizationRegistry === 'undefined'
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_renderersession_free(ptr, 1));
 
+function getArrayU32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
 function getArrayU8FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
@@ -813,6 +863,14 @@ function getArrayU8FromWasm0(ptr, len) {
 
 function getStringFromWasm0(ptr, len) {
     return decodeText(ptr >>> 0, len);
+}
+
+let cachedUint32ArrayMemory0 = null;
+function getUint32ArrayMemory0() {
+    if (cachedUint32ArrayMemory0 === null || cachedUint32ArrayMemory0.byteLength === 0) {
+        cachedUint32ArrayMemory0 = new Uint32Array(wasm.memory.buffer);
+    }
+    return cachedUint32ArrayMemory0;
 }
 
 let cachedUint8ArrayMemory0 = null;
@@ -911,6 +969,7 @@ function __wbg_finalize_init(instance, module) {
     wasmInstance = instance;
     wasm = instance.exports;
     wasmModule = module;
+    cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;

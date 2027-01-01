@@ -55,3 +55,7 @@ pub use renderer::{
     BrowserRenderer, EffectClipBinding, FrameAudioEvents, FrameLayer, FrameLayerKind, FramePacket,
     FrameTextureRef, RenderedFrame, UnsupportedFeature,
 };
+
+/// Experimental compiled chart logic, browser only.
+#[cfg(target_arch = "wasm32")]
+pub use runtime::jit_bridge as jit;

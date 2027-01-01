@@ -219,17 +219,6 @@ pub fn compile_watch_callbacks_with_mode(
 }
 
 /// Compile a single root node into a standalone WebAssembly MVP module.
-/// Entry nodes of the fully compiled callbacks, exported as `cb_<node>`.
-pub fn callback_roots(module: &CompiledWasmModule) -> Vec<u32> {
-    module
-        .report
-        .entries
-        .iter()
-        .filter(|e| e.fully_compiled)
-        .map(|e| e.node_index as u32)
-        .collect()
-}
-
 pub fn compile_single_node(nodes: &[EngineNode], root: usize) -> CompiledWasmModule {
     let targets = if root < nodes.len() {
         vec![(format!("node_{root}"), root)]
@@ -585,10 +574,13 @@ impl<'a> FuncCompiler<'a> {
     }
 
     fn compile_callback(&mut self, root: usize) -> Result<Vec<u8>, String> {
-        // Reset status = 0 at entry and check budget once per callback entry.
+        // Each callback has its own status and evaluation budget.
         self.i32_const(STATUS_OK);
         self.op(0x24);
         write_u32_leb(&mut self.code, GLOBAL_STATUS);
+        self.i32_const(0);
+        self.op(0x24);
+        write_u32_leb(&mut self.code, GLOBAL_EVALS);
         self.emit_eval_tick();
 
         self.emit_ctx();

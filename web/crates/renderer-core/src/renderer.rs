@@ -408,7 +408,18 @@ impl BrowserRenderer {
         Ok(())
     }
 
+    /// Experimental: the loaded engine's callbacks as a WebAssembly module,
+    /// exporting one `cb_<entry node>` function per compiled callback.
+    #[cfg(target_arch = "wasm32")]
+    pub fn jit_module(&self) -> Option<Vec<u8>> {
+        use crate::watch_wasm_jit::{compile_watch_callbacks_with_mode, CompileMode};
+        let watch = &self.engine.as_ref()?.watch;
+        Some(compile_watch_callbacks_with_mode(watch, CompileMode::WithHostImports).wasm_bytes)
+    }
+
     pub fn load_engine(&mut self, bytes: &[u8]) -> Result<()> {
+        #[cfg(target_arch = "wasm32")]
+        crate::runtime::jit_bridge::reset();
         self.engine = Some(browser_formats::load_engine(bytes)?);
         self.assets = None;
         self.option_overrides.clear();

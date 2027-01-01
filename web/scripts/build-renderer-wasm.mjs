@@ -22,7 +22,14 @@ function run(command, args) {
   const result = spawnSync(command, args, {
     cwd: webRoot,
     stdio: 'inherit',
-    env: { ...process.env, CARGO_TARGET_DIR: targetDir, TEMP: scratchDir, TMP: scratchDir }
+    env: {
+      ...process.env,
+      CARGO_TARGET_DIR: targetDir,
+      TEMP: scratchDir,
+      TMP: scratchDir,
+      // Compiled chart logic installs its callbacks into the function table.
+      CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: '-C link-arg=--export-table -C link-arg=--growable-table'
+    }
   });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
@@ -38,6 +45,7 @@ run('cargo', [
   'renderer-wasm'
 ]);
 run('wasm-bindgen', [
+  '--keep-lld-exports',
   '--target',
   'web',
   '--out-dir',
