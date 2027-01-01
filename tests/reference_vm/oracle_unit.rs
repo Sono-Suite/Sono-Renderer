@@ -9,7 +9,10 @@ use super::*;
 #[test]
 fn ref_vm_special_float_and_signed_zero_semantics() {
     let mut g = Graph::new();
-    let neg_zero = g.val(-0.0);
+    let block = g.val(10000.0);
+    let unused = g.val(900.0);
+    let empty = g.call("Get", &[block, unused]);
+    let neg_zero = g.call("Negate", &[empty]);
     let pos_zero = g.val(0.0);
     let one = g.val(1.0);
     let neg_one = g.val(-1.0);

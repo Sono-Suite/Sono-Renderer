@@ -215,9 +215,15 @@ impl LiteralBatch {
     /// Non-finite operands cannot be written as JSON numbers, so they are
     /// preset in temporary memory and read back with `Get`.
     pub(crate) fn value(&mut self, value: f64) -> usize {
-        if value.is_finite() {
+        // A -0.0 constant reads as +0.0, so it comes from memory like the non-finite values.
+        if value.is_finite() && value.to_bits() != (-0.0_f64).to_bits() {
             return self.graph.val(value);
         }
+        self.stored(value)
+    }
+
+    /// An operand read from memory, so that it is not a constant.
+    fn stored(&mut self, value: f64) -> usize {
         let slot = self.raw.len();
         self.raw.push((slot, value));
         let block = self.graph.val(LITERAL_RAW_BLOCK as f64);
@@ -226,7 +232,20 @@ impl LiteralBatch {
     }
 
     pub(crate) fn push_case(&mut self, case: &LiteralCase) {
-        let args: Vec<usize> = case.1.iter().map(|&v| self.value(v)).collect();
+        // A -0.0 that is constant also reads as +0.0, so a case that expects
+        // -0.0 computes it at run time.
+        let computed = case.2.to_bits() == (-0.0_f64).to_bits();
+        let args: Vec<usize> = case
+            .1
+            .iter()
+            .map(|&v| {
+                if computed {
+                    self.stored(v)
+                } else {
+                    self.value(v)
+                }
+            })
+            .collect();
         let root = self.graph.call(case.0, &args);
         self.roots.push(root);
     }

@@ -3,22 +3,22 @@
 
 use super::*;
 
-/// Evaluates `name` on `values`; non-finite values are computed by the graph.
+/// Evaluates `name` on `values`, read from memory so that they are not constants.
 fn eval(name: &str, values: &[f64]) -> f64 {
     let mut g = Graph::new();
-    let args: Vec<usize> = values
-        .iter()
-        .map(|value| {
-            if value.is_finite() {
-                return g.val(*value);
-            }
-            let sign = g.val(if value.is_nan() { 0.0 } else { value.signum() });
-            let zero = g.val(0.0);
-            g.call("Divide", &[sign, zero])
+    let block = g.val(2000.0);
+    let args: Vec<usize> = (0..values.len())
+        .map(|slot| {
+            let slot = g.val(slot as f64);
+            g.call("Get", &[block, slot])
         })
         .collect();
     let entry = g.call(name, &args);
-    RefVm::new(&g.nodes).execute(entry).expect(name)
+    let mut vm = RefVm::new(&g.nodes);
+    for (slot, value) in values.iter().enumerate() {
+        vm.memory.insert((2000, slot), *value);
+    }
+    vm.execute(entry).expect(name)
 }
 
 fn check(cases: &[(&str, &[f64], f64)]) {
@@ -211,4 +211,17 @@ fn random_takes_reversed_and_non_finite_bounds() {
         assert_eq!(vm.execute(entry), Ok(expected), "Random({lo}, {hi})");
         assert_eq!(vm.random_state, 0x8008_4000);
     }
+}
+
+#[test]
+fn constant_zeros_are_positive() {
+    let mut g = Graph::new();
+    let minus_zero = g.val(-0.0);
+    let half = g.val(-0.5);
+    let leaf = RefVm::new(&g.nodes).execute(minus_zero).unwrap();
+    assert_f64_same_value(leaf, 0.0, "literal -0.0");
+    let folded = g.call("Ceil", &[half]);
+    let folded = g.call("Multiply", &[folded, half]);
+    let value = RefVm::new(&g.nodes).execute(folded).unwrap();
+    assert_f64_same_value(value, 0.0, "folded -0.0 * -0.5");
 }

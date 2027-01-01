@@ -90,6 +90,72 @@ fn cell(block: Option<i64>, index: i32) -> Option<(i64, usize)> {
     Some((block, slot))
 }
 
+fn plus_zero(value: f64) -> f64 {
+    if value == 0.0 {
+        0.0
+    } else {
+        value
+    }
+}
+
+/// Functions whose result depends on their operands alone.
+fn is_pure(func: &str) -> bool {
+    const PURE: &[&str] = &[
+        "Abs",
+        "Add",
+        "And",
+        "Arccos",
+        "Arcsin",
+        "Arctan",
+        "Arctan2",
+        "Ceil",
+        "Clamp",
+        "Cos",
+        "Cosh",
+        "Degree",
+        "Divide",
+        "Equal",
+        "Execute",
+        "Execute0",
+        "Floor",
+        "Frac",
+        "Greater",
+        "GreaterOr",
+        "If",
+        "Judge",
+        "JudgeSimple",
+        "Lerp",
+        "LerpClamped",
+        "Less",
+        "LessOr",
+        "Log",
+        "Max",
+        "Min",
+        "Mod",
+        "Multiply",
+        "Negate",
+        "Not",
+        "NotEqual",
+        "Or",
+        "Power",
+        "Radian",
+        "Rem",
+        "Remap",
+        "RemapClamped",
+        "Round",
+        "Sign",
+        "Sin",
+        "Sinh",
+        "Subtract",
+        "Tan",
+        "Tanh",
+        "Trunc",
+        "Unlerp",
+        "UnlerpClamped",
+    ];
+    func.starts_with("Ease") || PURE.contains(&func)
+}
+
 /// Longest `Copy` the Testing VM executes into a block with no fixed size.
 const MAX_COPY: i64 = 1 << 16;
 
@@ -537,7 +603,8 @@ impl<'a> RefVm<'a> {
             .get(index)
             .ok_or_else(|| format!("node index {index} out of bounds"))?;
         if let Some(value) = node.value.as_ref().and_then(|v| v.as_f64()) {
-            return Ok(f32_boundary(value));
+            // 1.1.5 reads every constant equal to zero as +0.0.
+            return Ok(plus_zero(f32_boundary(value)));
         }
         let func = node
             .func
@@ -1229,6 +1296,27 @@ impl<'a> RefVm<'a> {
             other => return Err(format!("RefVm unsupported opcode: {other}")),
         };
 
-        Ok(f32_boundary(raw_result))
+        let result = f32_boundary(raw_result);
+        // 1.1.5 treats a pure function of constants as a constant.
+        if result == 0.0 && result.is_sign_negative() && self.is_constant(index, 0) {
+            return Ok(0.0);
+        }
+        Ok(result)
+    }
+
+    /// Whether the node is a value, or a pure function whose arguments are all constant.
+    fn is_constant(&self, index: usize, depth: usize) -> bool {
+        let Some(node) = self.nodes.get(index) else {
+            return false;
+        };
+        if node.value.is_some() {
+            return true;
+        }
+        let pure = node.func.as_deref().is_some_and(is_pure);
+        pure && depth < self.max_depth
+            && node.args.iter().all(|arg| {
+                arg.as_u64()
+                    .is_some_and(|arg| self.is_constant(arg as usize, depth + 1))
+            })
     }
 }

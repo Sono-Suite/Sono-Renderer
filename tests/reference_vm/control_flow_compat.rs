@@ -17,7 +17,9 @@ fn bits(v: f64) -> u64 {
 
 /// `-0.0` computed by the graph, so that it is not a literal.
 fn negative_zero(g: &mut Graph) -> usize {
-    let zero = g.val(0.0);
+    let block = g.val(10000.0);
+    let unused = g.val(900.0);
+    let zero = g.call("Get", &[block, unused]);
     g.call("Negate", &[zero])
 }
 
