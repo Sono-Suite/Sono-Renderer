@@ -81,14 +81,9 @@ pub(super) fn eval_add_life_scheduled(vm: &mut RefVm<'_>, index: usize) -> Resul
         );
     }
     let args = vm.eval_all_args(index)?;
-    // 1.1.5 takes the life value as an integer: truncation toward zero, NaN -> 0 and
-    // +Inf -> int minimum.
-    let single = args[0] as f32;
-    let value = if single == f32::INFINITY {
-        i32::MIN
-    } else {
-        single as i32
-    };
+    // 1.1.5 takes the life value as an integer: truncation toward zero, saturated to
+    // 32 bits, with NaN as 0.
+    let value = args[0] as f32 as i32;
     if vm.lifecycle_stage == Some(RefStage::Preprocess) {
         vm.effects.push(RefEffect::ScheduledLife {
             value: f64::from(value),

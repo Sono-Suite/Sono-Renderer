@@ -42,6 +42,8 @@ mod easing_interior;
 mod effects;
 #[path = "reference_vm/findings_dispositions.rs"]
 mod findings_dispositions;
+#[path = "reference_vm/float_math.rs"]
+mod float_math;
 #[path = "reference_vm/guard.rs"]
 mod guard;
 #[path = "reference_vm/math_literals.rs"]

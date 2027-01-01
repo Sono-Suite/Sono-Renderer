@@ -63,13 +63,9 @@ pub(crate) fn map_block(value: f64) -> Option<i64> {
 }
 
 /// Index, offset, stride and length operands: truncated toward zero and saturated to
-/// 32 bits, NaN is 0, and positive infinity is the minimum integer (as negative infinity).
+/// 32 bits; NaN is 0.
 pub(crate) fn to_index(value: f64) -> i32 {
-    if value == f64::INFINITY {
-        i32::MIN
-    } else {
-        value as i32
-    }
+    value as i32
 }
 
 /// Slot count of the blocks whose size does not depend on level or engine data. The other
@@ -518,7 +514,7 @@ impl<'a> RefVm<'a> {
             "SetMultiply" | "SetMultiplyShifted" | "SetMultiplyPointed" => old * rhs,
             "SetDivide" | "SetDivideShifted" | "SetDividePointed" => old / rhs,
             "SetMod" | "SetModShifted" | "SetModPointed" => math_mod_f32(old, rhs),
-            "SetRem" | "SetRemShifted" | "SetRemPointed" => old % rhs,
+            "SetRem" | "SetRemShifted" | "SetRemPointed" => math_rem_f32(old, rhs),
             "SetPower" | "SetPowerShifted" | "SetPowerPointed" => ref_pow(old, rhs),
             _ => return Err(format!("unsupported compound op {op}")),
         };
@@ -564,7 +560,7 @@ impl<'a> RefVm<'a> {
                 rest.iter()
                     .fold(f32_boundary(*first), |acc, &v| math_mod_f32(acc, v))
             }
-            "Rem" => fold_f32(&self.eval_all_args(index)?, |a, b| a % b)?,
+            "Rem" => fold_f32(&self.eval_all_args(index)?, math_rem_f32)?,
             "Negate" => {
                 require_arity(func, count, 1)?;
                 -self.eval_arg(index, 0)?
@@ -709,16 +705,16 @@ impl<'a> RefVm<'a> {
                             0.0
                         }
                     }
-                    "Sin" => v.sin(),
-                    "Cos" => v.cos(),
-                    "Tan" => v.tan(),
-                    "Arcsin" => v.asin(),
-                    "Arccos" => v.acos(),
-                    "Arctan" => v.atan(),
-                    "Sinh" => v.sinh(),
-                    "Cosh" => v.cosh(),
-                    "Tanh" => v.tanh(),
-                    "Log" => v.ln(),
+                    "Sin" => f64::from(float_math::sin(v as f32)),
+                    "Cos" => f64::from(float_math::cos(v as f32)),
+                    "Tan" => f64::from(float_math::tan(v as f32)),
+                    "Arcsin" => f64::from(float_math::asin(v as f32)),
+                    "Arccos" => f64::from(float_math::acos(v as f32)),
+                    "Arctan" => f64::from(float_math::atan(v as f32)),
+                    "Sinh" => f64::from(float_math::sinh(v as f32)),
+                    "Cosh" => f64::from(float_math::cosh(v as f32)),
+                    "Tanh" => f64::from(float_math::tanh(v as f32)),
+                    "Log" => f64::from(float_math::log(v as f32)),
                     // Binary32 products with the binary32 constants.
                     "Radian" => v * f64::from(std::f32::consts::PI / 180.0),
                     "Degree" => v * f64::from(57.295_78_f32),
@@ -729,7 +725,7 @@ impl<'a> RefVm<'a> {
                 require_arity(func, count, 2)?;
                 let y = self.eval_arg(index, 0)?;
                 let x = self.eval_arg(index, 1)?;
-                y.atan2(x)
+                f64::from(float_math::atan2(y as f32, x as f32))
             }
 
             // ---------------- Control flow ----------------
@@ -792,14 +788,10 @@ impl<'a> RefVm<'a> {
                 require_arity(func, count, 2)?;
                 let raw = self.eval_arg(index, 0)? as f32;
                 let value = self.eval_arg(index, 1)?;
-                // 1.1.5: the count is truncated toward zero (NaN -> 0, +Inf -> int minimum).
+                // 1.1.5: the count is truncated toward zero and saturated (NaN -> 0).
                 // A count below 1 or above the open Block levels leaves nothing: execution
                 // continues and Break yields its value.
-                let levels = if raw == f32::INFINITY {
-                    i32::MIN
-                } else {
-                    raw as i32
-                };
+                let levels = raw as i32;
                 match usize::try_from(levels) {
                     Ok(levels) if levels >= 1 && levels <= self.block_depth => {
                         let target_depth = self.block_depth - levels + 1;

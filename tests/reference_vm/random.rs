@@ -18,8 +18,7 @@
 //! - `RandomInteger`: `span = max - min` (32-bit), `offset = (sample * span) >> 32`,
 //!   `result = min + offset` (32-bit). No `0x7FFFFFFF` mask is part of the verified semantics.
 //! - `RandomInteger` bound conversion: each bound uses a saturating truncation
-//!   (NaN -> 0), and +Inf selects int32 minimum. NaN is not equal to +Inf, so NaN -> 0.
-//!   -Inf saturates to int32 minimum.
+//!   (NaN -> 0); +Inf saturates to int32 maximum and -Inf to int32 minimum.
 //! - The result is converted to Single.
 //!
 //! PARTLY-ASSUMED (1.1.5 compatibility research):
@@ -73,19 +72,11 @@ pub(super) fn instance_id(vm: &mut RefVm<'_>) -> f64 {
 }
 
 /// Bound conversion for `RandomInteger`, from the 1.1.5 semantics above.
-/// `+Inf` selects int32 minimum; every other value is converted with a saturating truncation
-/// (truncate toward zero, saturate, NaN -> 0).
+/// Truncation toward zero, saturated to the int32 range, NaN -> 0.
 fn bound_to_i32(value: f64) -> i32 {
-    let single = value as f32;
-    if single == f32::INFINITY {
-        return i32::MIN;
-    }
-    // Rust `as` truncates toward zero, saturates and maps NaN to 0, like the conversion above.
-    single as i32
+    value as f32 as i32
 }
 
-/// Dispatch for `Random` and `RandomInteger`. Arity is checked before operands
-/// are evaluated, matching the other RefVm operations.
 pub(super) fn eval(vm: &mut RefVm<'_>, index: usize, func: &str) -> Result<f64, String> {
     let count = vm.nodes[index].args.len();
     require_arity(func, count, 2)?;
@@ -227,7 +218,7 @@ mod tests {
         for _ in 0..64 {
             let v = r.execute(entry).unwrap();
             assert!(v.fract() == 0.0, "reversed bounds not integral: {v}");
-            assert!(v >= f64::from(i32::MIN) && v <= f64::from(i32::MAX), "{v}");
+            assert!(v >= f64::from(i32::MIN) && v <= 2_147_483_648.0, "{v}");
         }
         // NaN bounds convert to 0 (NaN is not +Inf, so the select keeps the
         // converted result). [0, 3) is therefore the non-empty range.
@@ -247,12 +238,16 @@ mod tests {
 
     #[test]
     fn ref_random_integer_infinite_bounds_follow_established_behaviour() {
-        // +Inf lower bound selects int32 minimum; [MIN, 3) is non-empty.
+        // +Inf saturates to int32 maximum, reversing the bounds: every result is still an int32
+        // (which may round up to 2^31 in binary32).
         let (nodes, entry) = random_integer_with_lo(|g| divide_value(g, 1.0, 0.0), 3.0);
         let mut r = RefVm::new(&nodes);
         for _ in 0..256 {
             let v = r.execute(entry).unwrap();
-            assert!(v >= f64::from(i32::MIN) && v < 3.0, "+Inf lower bound: {v}");
+            assert!(
+                v.fract() == 0.0 && v >= f64::from(i32::MIN) && v <= 2_147_483_648.0,
+                "+Inf lower bound: {v}"
+            );
         }
         // Sanity: the fixture really is +Inf (Divide(1, 0)), not a missing node.
         let mut g2 = Graph::new();
@@ -271,7 +266,7 @@ mod tests {
         for _ in 0..256 {
             let v = r.execute(entry).unwrap();
             // Single rounding of values near INT32_MAX may round up to 2^31.
-            assert!(v >= 0.0 && v <= f64::from(i32::MAX), "saturated bound: {v}");
+            assert!(v >= 0.0 && v <= 2_147_483_648.0, "saturated bound: {v}");
         }
     }
 

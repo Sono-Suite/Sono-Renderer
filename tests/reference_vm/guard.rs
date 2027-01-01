@@ -33,6 +33,14 @@ const SCANNED_MODULES: &[(&str, &str)] = &[
         include_str!("easing_interior.rs"),
     ),
     ("tests/reference_vm/effects.rs", include_str!("effects.rs")),
+    (
+        "tests/reference_vm/float_math.rs",
+        include_str!("float_math.rs"),
+    ),
+    (
+        "tests/reference_vm/float_math_table.rs",
+        include_str!("float_math_table.rs"),
+    ),
     ("tests/reference_vm/random.rs", include_str!("random.rs")),
     (
         "tests/reference_vm/streams_loops.rs",

@@ -33,11 +33,11 @@ const INF: f64 = f64::INFINITY;
 #[test]
 fn power_special_cases() {
     check(&[
-        ("Power", &[-0.0, 3.0], 0.0),
-        ("Power", &[NAN, 0.0], NAN),
-        ("Power", &[1.0, NAN], NAN),
-        ("Power", &[-1.0, INF], NAN),
-        ("Power", &[-1.0, -INF], NAN),
+        ("Power", &[-0.0, 3.0], -0.0),
+        ("Power", &[NAN, 0.0], 1.0),
+        ("Power", &[1.0, NAN], 1.0),
+        ("Power", &[-1.0, INF], 1.0),
+        ("Power", &[-1.0, -INF], 1.0),
         ("Power", &[1.0, INF], 1.0),
         ("Power", &[-8.0, 0.5], NAN),
         ("Power", &[0.0, -1.0], INF),
@@ -49,8 +49,8 @@ fn power_special_cases() {
 fn min_max_and_clamps() {
     check(&[
         ("Min", &[0.0, -0.0], -0.0),
-        ("Min", &[-0.0, 0.0], 0.0),
-        ("Max", &[0.0, -0.0], -0.0),
+        ("Min", &[-0.0, 0.0], -0.0),
+        ("Max", &[0.0, -0.0], 0.0),
         ("Max", &[-0.0, 0.0], 0.0),
         ("Min", &[NAN, 3.0], 3.0),
         ("Max", &[3.0, NAN], 3.0),
@@ -73,7 +73,7 @@ fn round_halves_to_even() {
         ("Round", &[2.5], 2.0),
         ("Round", &[-2.5], -2.0),
         ("Round", &[-0.5], -0.0),
-        ("Round", &[-0.0], 0.0),
+        ("Round", &[-0.0], -0.0),
         ("Round", &[INF], INF),
     ]);
 }
