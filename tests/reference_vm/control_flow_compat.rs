@@ -145,3 +145,13 @@ fn requests_a_stage_may_not_make_are_dropped_after_their_operands_run() {
         }
     }
 }
+
+#[test]
+fn debug_pause_arguments_never_run() {
+    let mut g = Graph::new();
+    let store = mark(&mut g, 4.0);
+    let entry = g.call("DebugPause", &[store]);
+    let mut vm = RefVm::new(&g.nodes);
+    assert_eq!(vm.execute(entry), Ok(0.0));
+    assert_eq!(vm.memory.get(&(TEMP_BLOCK, 0)), None);
+}

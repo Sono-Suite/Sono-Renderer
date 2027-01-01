@@ -1598,7 +1598,21 @@
         "recorded as RefEffect only; empty resource sets in the default WatchVm"
       ],
       "testing_vm_accepted_arities": [
-        0
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "testing_vm_rejected_arities": [
         1,

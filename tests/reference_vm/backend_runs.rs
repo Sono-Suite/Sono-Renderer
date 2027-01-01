@@ -283,6 +283,7 @@ fn backend_matrix_literal_tables_on_every_reachable_backend() {
 /// - `non-exact-address`: 1.1.5 reads 0 and skips the write for a fractional block id;
 ///   production errors.
 /// - `easing-binary32`: 1.1.5 evaluates easing curves in binary32.
+/// - `ignored-arguments`: 1.1.5 never runs DebugPause arguments; production errors.
 /// - `numeric-edge`: 1.1.5 rounds halves to even and resolves NaN ratios to a bound.
 const KNOWN_ARITY_DISCREPANCIES: &[(&str, &str)] = &[
     ("TimeToScaledTime", "no-configured-map"),
@@ -329,6 +330,7 @@ const KNOWN_ARITY_DISCREPANCIES: &[(&str, &str)] = &[
     ("SetSubtract", "non-exact-address"),
     ("SetSubtractShifted", "non-exact-address"),
     ("UnlerpClamped", "numeric-edge"),
+    ("DebugPause", "ignored-arguments"),
 ];
 
 /// Value and arity differential over every executed official name. RefVm is the

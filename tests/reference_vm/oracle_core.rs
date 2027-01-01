@@ -1005,7 +1005,7 @@ impl<'a> RefVm<'a> {
                 0.0
             }
             "DebugPause" => {
-                require_arity(func, count, 0)?;
+                // 1.1.5 never evaluates its arguments, so they do not run.
                 self.effects.push(RefEffect::DebugPause);
                 0.0
             }
