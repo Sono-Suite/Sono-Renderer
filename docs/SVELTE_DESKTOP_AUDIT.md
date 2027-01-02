@@ -15,8 +15,8 @@ line-by-line comparison of behaviour.
 | ID | Severity | Finding |
 | --- | --- | --- |
 | SV-01 | High | **Seen:** the panel renders inside the public website layout: "This website is a WIP" banner, Home and Levels navigation, site background and footer. Navigation leads away from the renderer |
-| SV-02 | High | **Seen:** the chart ID field is invisible in dark mode (dark text, no background or visible border). Other text and number fields use the same classes and are likely unreadable too |
-| SV-03 | High | Export always sends `hwVideoEncode: false` and `hwMvDecode: false`, and the backend defaults to CPU. The GPU policy requires hardware by default, and egui defaults to it |
+| SV-02 | High | **Seen:** the chart ID field is invisible in dark mode (dark text, no background or visible border). Other text and number fields use the same classes and are likely unreadable too. Fixed 2027-01-02 (dark-mode classes on those fields); not yet seen in the window |
+| SV-03 | High | Export always sends `hwVideoEncode: false` and `hwMvDecode: false`, and the backend defaults to CPU. The GPU policy requires hardware by default, and egui defaults to it. Fixed 2027-01-02 for the two hardware video flags; the backend default is unchanged |
 | SV-04 | High | No way to choose music. The loaded chart's music is used for preview audio; whether export includes it was not traced |
 | SV-05 | High | Preview uses the output size and is refused above 1920×1080, so after choosing a larger size (for example 4K) preview fails |
 | SV-06 | High | Applying a saved profile does not update the controls, and the next export sends the old control values over it |

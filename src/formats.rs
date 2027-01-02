@@ -540,12 +540,17 @@ fn is_zip_archive(path: &Path) -> Result<bool> {
     }
 }
 
+/// ZIP packages are recognised by their first bytes, not by file name: some
+/// tools save gzip or plain JSON `LevelData` as `.zip`.
+fn is_zip_file(path: &Path) -> bool {
+    let mut magic = [0; 4];
+    fs::File::open(path).is_ok_and(|mut file| {
+        file.read_exact(&mut magic).is_ok() && matches!(&magic, b"PK\x03\x04" | b"PK\x05\x06")
+    })
+}
+
 pub fn load_level(path: &Path) -> Result<LevelData> {
-    if path.is_file()
-        && path
-            .extension()
-            .is_some_and(|x| x.to_string_lossy().eq_ignore_ascii_case("zip"))
-    {
+    if path.is_file() && is_zip_file(path) {
         let mut level: LevelData =
             serde_json::from_slice(&zip_member(path, &["level.data", "data", "LevelData"])?)?;
         level.metadata = match zip_member(path, &["item.json"]) {
@@ -577,11 +582,7 @@ pub fn load_level_bounded(path: &Path, max_bytes: usize) -> Result<LevelData> {
     if metadata.is_file() && metadata.len() > max_bytes as u64 {
         bail!("level input exceeds the authoring size limit of {max_bytes} bytes");
     }
-    if path.is_file()
-        && path
-            .extension()
-            .is_some_and(|extension| extension.to_string_lossy().eq_ignore_ascii_case("zip"))
-    {
+    if path.is_file() && is_zip_file(path) {
         let mut level: LevelData = serde_json::from_slice(&zip_member_bounded(
             path,
             &["level.data", "data", "LevelData"],
@@ -2299,5 +2300,41 @@ mod next_sekai_identity_tests {
         let first = load_cached_skin_assets(&skin_path, NEXT_SEKAI_SKIN_NAME).unwrap();
         let second = load_cached_skin_assets(&skin_path, NEXT_SEKAI_SKIN_NAME).unwrap();
         assert!(std::sync::Arc::ptr_eq(&first, &second));
+    }
+}
+
+#[cfg(test)]
+mod level_detection_tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn level_format_follows_the_content_not_the_file_name() {
+        let root = std::env::temp_dir().join(format!("sono-level-sniff-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let json = br#"{"bgmOffset":1.5,"entities":[]}"#;
+
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), Default::default());
+        gzip.write_all(json).unwrap();
+        let gzip_as_zip = root.join("gzip.zip");
+        fs::write(&gzip_as_zip, gzip.finish().unwrap()).unwrap();
+        let json_as_zip = root.join("plain.zip");
+        fs::write(&json_as_zip, json).unwrap();
+        let package = root.join("package.nsld");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&package).unwrap());
+        zip.start_file("level.data", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(json).unwrap();
+        zip.finish().unwrap();
+
+        let results: Vec<_> = [gzip_as_zip, json_as_zip, package]
+            .iter()
+            .map(|path| (load_level(path), load_level_bounded(path, 4096)))
+            .collect();
+        fs::remove_dir_all(&root).unwrap();
+        for (ordinary, bounded) in results {
+            assert_eq!(ordinary.unwrap().bgm_offset, Some(1.5));
+            assert_eq!(bounded.unwrap().bgm_offset, Some(1.5));
+        }
     }
 }

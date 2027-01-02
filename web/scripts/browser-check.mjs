@@ -278,7 +278,7 @@ async function runSpeedFallbackScenario(websocket, { port, output, debugPort }) 
     await loadFixture('Level', '/__test__/ui/nse-level', 'displayholic full.json.gz');
     await loadFixture('Music / BGM', '/__test__/ui/nse-music', 'displayholic full.mp3');
     await waitFor(renderReady, 'bundled render ready');
-    await setControl('Width', 320); await setControl('Height', 180); await setControl('Frame', 180);
+    await setControl('Custom width', 320); await setControl('Custom height', 180); await setControl('Frame', 180);
     await renderPreview();
     custom.bundledHash = await canvasHash();
     await loadArchive('custom_art.scp', '/__test__/ui/custom-art');
@@ -321,8 +321,8 @@ async function runSpeedFallbackScenario(websocket, { port, output, debugPort }) 
   await waitFor(renderReady, 'bundled render ready');
   await setControl('Container', 'webm');
   await setControl('Frame rate', 20);
-  await setControl('Width', 320);
-  await setControl('Height', 180);
+  await setControl('Custom width', 320);
+  await setControl('Custom height', 180);
   await setControl('Start (seconds)', 8);
   await setControl('End (seconds)', 9);
   const clips = [];
@@ -584,8 +584,8 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await send('Page.navigate', { url: `http://127.0.0.1:${port}/renderer` });
   await waitFor(async()=>await evaluate('document.querySelectorAll("input[type=file]").length >= 6'), 'renderer route hydration');
-  await waitFor(async()=>await evaluate(`[...document.querySelectorAll('label')].some(label=>label.querySelector('span')?.textContent.trim()==='Note Speed (engine)'&&label.querySelector('input[type=range]'))`), 'bundled engine settings before preview');
-  const bundledSettingsBeforePreview = await evaluate(`(() => {const label=[...document.querySelectorAll('label')].find(item=>item.querySelector('span')?.textContent.trim()==='Note Speed (engine)');const input=label?.querySelector('input[type=range]');return {available:!!input,value:input?Number(input.value):null,rendered:document.body.innerText.includes('Rendered frame ')};})()`);
+  await waitFor(async()=>await evaluate(`!![...document.querySelectorAll('span')].find(item=>item.textContent.trim()==='Note Speed (engine)')?.closest('.grid')?.querySelector('input[type=range]')`), 'bundled engine settings before preview');
+  const bundledSettingsBeforePreview = await evaluate(`(() => {const input=[...document.querySelectorAll('span')].find(item=>item.textContent.trim()==='Note Speed (engine)')?.closest('.grid')?.querySelector('input[type=range]');return {available:!!input,value:input?Number(input.value):null,rendered:document.body.innerText.includes('Rendered frame ')};})()`);
   if (!bundledSettingsBeforePreview.available || bundledSettingsBeforePreview.value !== 6 || bundledSettingsBeforePreview.rendered) throw new Error(`Bundled engine settings were not available before preview: ${JSON.stringify(bundledSettingsBeforePreview)}`);
   const initialRendererShot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
   writeFileSync(path.join(output, 'renderer-mobile-default.png'), Buffer.from(initialRendererShot.data, 'base64'));
@@ -610,13 +610,16 @@ try {
   })()`);
   const setControl = async (label,value) => evaluate(`(() => {
     const label = [...document.querySelectorAll('label')].find((label) => label.querySelector('span')?.textContent.trim() === ${JSON.stringify(label)});
-    const control = label?.querySelector('input,select');
+    // Shared sliders have no <label> wrapper: go from the name to its field block.
+    const control = label?.querySelector('input,select') ?? [...document.querySelectorAll('span')].find((item) => item.textContent.trim() === ${JSON.stringify(label)})?.closest('.grid')?.querySelector('input[type=range]');
     if (!control) throw new Error('Missing control: ' + ${JSON.stringify(label)});
     control.value = ${JSON.stringify(String(value))};
     control.dispatchEvent(new Event('input',{bubbles:true}));
     control.dispatchEvent(new Event('change',{bubbles:true}));
   })()`);
-  for(const [label,value] of [['Width',320],['Height',180],['Frame',255],['Start (seconds)',0],['End (seconds)',1]]) await setControl(label,value);
+  // The size inputs exist only for a custom resolution.
+  await setControl('Resolution','custom');
+  for(const [label,value] of [['Custom width',320],['Custom height',180],['Frame',255],['Start (seconds)',0],['End (seconds)',1]]) await setControl(label,value);
   await waitFor(async()=>await evaluate('[...document.querySelectorAll("button")].some(button=>button.textContent.trim()==="Render frame"&&!button.disabled)'), 'renderer file selection');
   const click = async (label) => evaluate(`(() => {
     const button = [...document.querySelectorAll('button')].find((button)=>button.textContent.trim()===${JSON.stringify(label)});
@@ -649,8 +652,8 @@ try {
   await waitFor(async()=>await evaluate('document.body.innerText.includes("Rendered frame 255 at")'), 'UI Watch + HUD rendering');
   const defaultSkinPreview = await evaluate(`(() => ({ skinDraws: Number(document.body.innerText.match(/(\\d+) skin ·/)?.[1] ?? 0) }))()`);
   if (defaultSkinPreview.skinDraws <= 0) throw new Error(`Default engine skin did not draw during UI preview: ${JSON.stringify(defaultSkinPreview)}`);
-  await waitFor(async()=>await evaluate(`[...document.querySelectorAll('label')].some(label=>label.querySelector('span')?.textContent.trim()==='Note Speed (engine)'&&label.querySelector('input[type=range]'))`), 'bundled engine Note Speed controls');
-  const noteSpeedMetadata = await evaluate(`(() => {const label=[...document.querySelectorAll('label')].find(item=>item.querySelector('span')?.textContent.trim()==='Note Speed (engine)');const input=label?.querySelector('input[type=range]');return input?{value:Number(input.value),min:Number(input.min),max:Number(input.max),step:Number(input.step)}:null;})()`);
+  await waitFor(async()=>await evaluate(`!![...document.querySelectorAll('span')].find(item=>item.textContent.trim()==='Note Speed (engine)')?.closest('.grid')?.querySelector('input[type=range]')`), 'bundled engine Note Speed controls');
+  const noteSpeedMetadata = await evaluate(`(() => {const input=[...document.querySelectorAll('span')].find(item=>item.textContent.trim()==='Note Speed (engine)')?.closest('.grid')?.querySelector('input[type=range]');return input?{value:Number(input.value),min:Number(input.min),max:Number(input.max),step:Number(input.step)}:null;})()`);
   if (!noteSpeedMetadata || noteSpeedMetadata.value !== 6 || noteSpeedMetadata.min !== 1 || noteSpeedMetadata.max !== 12 || noteSpeedMetadata.step !== 0.01) throw new Error(`Unexpected bundled Note Speed metadata: ${JSON.stringify(noteSpeedMetadata)}`);
   const noteSpeedDefaultPixels = await evaluate(`(() => {let hash=2166136261;for(const byte of (() => {const c=document.querySelector('canvas[aria-label="Rendered chart frame"]');return c.getContext('2d').getImageData(0,0,c.width,c.height).data;})())hash=Math.imul(hash^byte,16777619);return hash>>>0;})()`);
   await setControl('Note Speed (engine)', 12);
@@ -692,7 +695,7 @@ try {
       input.dispatchEvent(new Event('change', { bubbles: true }));
     }
   })()`);
-  await waitFor(async()=>await evaluate(`[...document.querySelectorAll('label')].some(label=>label.querySelector('span')?.textContent.trim()==='Note Speed (engine)'&&label.querySelector('input[type=range]'))&&![...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Render frame')?.disabled`), 'custom engine settings loaded before preview');
+  await waitFor(async()=>await evaluate(`!![...document.querySelectorAll('span')].find(item=>item.textContent.trim()==='Note Speed (engine)')?.closest('.grid')?.querySelector('input[type=range]')&&![...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Render frame')?.disabled`), 'custom engine settings loaded before preview');
   for(const [label,value] of [['Rendering backend','cpu'],['Presentation timeline length (seconds)',12]]) await setControl(label,value);
   await click('Render frame');
   await waitFor(async()=>await evaluate('document.body.innerText.includes("Rendered frame 255 at")'), 'custom engine and presentation preview');
@@ -703,9 +706,9 @@ try {
   if (customSkinPreview.skinName !== 'ProSekaFaithful' || customSkinPreview.skinDraws <= 0) throw new Error(`Explicit skin-name override did not render: ${JSON.stringify(customSkinPreview)}`);
   await click('Use bundled Next SEKAI engine');
   await click('Use bundled / engine defaults');
-  await waitFor(async()=>await evaluate(`[...document.querySelectorAll('label')].some(label=>label.querySelector('span')?.textContent.trim()==='Note Speed (engine)'&&label.querySelector('input[type=range]')?.value==='6')&&![...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Render frame')?.disabled`), 'bundled engine options restored after custom override');
-  const restoredBundledSelection = await evaluate(`(() => ({resourceFile:[...document.querySelectorAll('label')].find(label=>label.querySelector('span')?.textContent.trim()==='Resource archive (optional override)')?.querySelector('input[type=file]')?.value,resourceSelects:document.querySelectorAll('[data-resource-select]').length}))()`);
-  if (restoredBundledSelection.resourceFile || restoredBundledSelection.resourceSelects) throw new Error(`Custom resource overrides were not cleared: ${JSON.stringify(restoredBundledSelection)}`);
+  await waitFor(async()=>await evaluate(`[...document.querySelectorAll('span')].find(item=>item.textContent.trim()==='Note Speed (engine)')?.closest('.grid')?.querySelector('input[type=range]')?.value==='6'&&![...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Render frame')?.disabled`), 'bundled engine options restored after custom override');
+  const restoredBundledSelection = await evaluate(`(() => ({resourceFile:[...document.querySelectorAll('label')].find(label=>label.querySelector('span')?.textContent.trim()==='Resource archive (optional override)')?.querySelector('input[type=file]')?.value,clearOffered:[...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='Use bundled / engine defaults')}))()`);
+  if (restoredBundledSelection.resourceFile || restoredBundledSelection.clearOffered) throw new Error(`Custom resource overrides were not cleared: ${JSON.stringify(restoredBundledSelection)}`);
   await renderUiFrame(255, 'bundled renderer after clearing custom overrides');
   await evaluate(`(() => { window.__rates=[]; const original=AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start=function(...args){window.__rates.push(this.playbackRate.value);(window.__sources??=[]).push(this);return original.apply(this,args);}; })()`);
   await setControl('Speed',2);

@@ -37,10 +37,11 @@ test('DesktopRenderer playback config reads shared defaults where the desktop sh
   assert.match(src, /fps: defaultSettingValue<number>\('fps'\)/);
   assert.match(src, /videoCrf: defaultSettingValue<number>\('videoCrf'\)/);
   assert.match(src, /executionMode: defaultSettingValue</);
-  // Desktop-only overrides stay explicit: the native default output is 1920x1080 (user-editable in the shell), and hardware flags are off.
+  // Desktop-only overrides stay explicit: the native default output is 1920x1080 (user-editable in the shell). Hardware video is on, as the GPU policy requires.
   assert.match(src, /let outputWidth = \$state\(1920\);/);
   assert.match(src, /width: outputWidth,/);
-  assert.match(src, /hwVideoEncode: false,/);
+  assert.match(src, /hwVideoEncode: true,/);
+  assert.match(src, /hwMvDecode: true,/);
 });
 
 test('DesktopRenderer export label is derived from the submitted configuration, not hard-coded', () => {

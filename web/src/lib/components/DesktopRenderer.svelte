@@ -160,8 +160,8 @@
       sfxVolume: defaultSettingValue<number>('sfxVolume'),
       mvEnabled: false,
       mvBackground: 100,
-      hwMvDecode: false,
-      hwVideoEncode: false,
+      hwMvDecode: true,
+      hwVideoEncode: true,
       experimentalVmEnabled: defaultSettingValue<boolean>('experimentalVmEnabled')
     };
   }
@@ -628,7 +628,7 @@
     <div class="flex flex-wrap items-center gap-2">
       <button type="button" class="rounded bg-slate-800 px-3 py-1 text-white disabled:opacity-50" onclick={pickLevel} disabled={!connected}>Choose level…</button>
       <span class="text-sm">{level?.label ?? 'No level selected'}</span>
-      <input type="text" class="w-64 rounded border px-2 py-1 text-sm text-slate-900" placeholder="Chart ID or Sonolus level URL" aria-label="Chart ID or Sonolus level URL" bind:value={chartId} disabled={!connected} />
+      <input type="text" class="w-64 rounded border px-2 py-1 text-sm text-slate-900 dark:bg-slate-900 dark:text-slate-100" placeholder="Chart ID or Sonolus level URL" aria-label="Chart ID or Sonolus level URL" bind:value={chartId} disabled={!connected} />
       <button type="button" class="rounded border px-3 py-1 text-sm disabled:opacity-50" onclick={acquireChartById} disabled={!connected || !chartId.trim()}>Acquire chart</button>
       <button type="button" class="rounded border px-3 py-1 text-sm disabled:opacity-50" onclick={pickEngine} disabled={!connected}>Engine (optional)…</button>
       <span class="text-sm text-slate-600 dark:text-slate-400">{engine?.label ?? 'default engine'}</span>
@@ -654,7 +654,7 @@
       <button type="button" class="rounded border px-3 py-1 disabled:opacity-50" onclick={() => seek(timeSeconds + STEP_SECONDS)} disabled={!previewReady}>Step forward</button>
       <label class="flex items-center gap-1 text-sm">
         Duration (s)
-        <input type="number" min="0.1" step="0.5" class="w-24 rounded border px-2 py-1 text-slate-900" bind:value={durationSeconds} disabled={playing} />
+        <input type="number" min="0.1" step="0.5" class="w-24 rounded border px-2 py-1 text-slate-900 dark:bg-slate-900 dark:text-slate-100" bind:value={durationSeconds} disabled={playing} />
       </label>
       <label class="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={previewAudioEnabled} disabled={!connected} onchange={(event) => setPreviewAudioEnabled((event.currentTarget as HTMLInputElement).checked)} />
@@ -696,7 +696,7 @@
       </label>
       <label class="flex items-center gap-1">
         Intro length (s)
-        <input type="number" min="0" max={MAX_STAGE_DURATION_SECONDS} step="0.1" class="w-24 rounded border px-2 py-1 text-slate-900" value={presentation.intro.durationSeconds} disabled={!presentation.enabled || !presentation.introEnabled} onchange={(event) => setStageSeconds('intro', Number((event.currentTarget as HTMLInputElement).value))} />
+        <input type="number" min="0" max={MAX_STAGE_DURATION_SECONDS} step="0.1" class="w-24 rounded border px-2 py-1 text-slate-900 dark:bg-slate-900 dark:text-slate-100" value={presentation.intro.durationSeconds} disabled={!presentation.enabled || !presentation.introEnabled} onchange={(event) => setStageSeconds('intro', Number((event.currentTarget as HTMLInputElement).value))} />
       </label>
       <label class="flex items-center gap-2">
         <input type="checkbox" bind:checked={presentation.resultsEnabled} onchange={savePresentation} disabled={!presentation.enabled} />
@@ -704,7 +704,7 @@
       </label>
       <label class="flex items-center gap-1">
         Ending length (s)
-        <input type="number" min="0" max={MAX_STAGE_DURATION_SECONDS} step="0.1" class="w-24 rounded border px-2 py-1 text-slate-900" value={presentation.results.durationSeconds} disabled={!presentation.enabled || !presentation.resultsEnabled} onchange={(event) => setStageSeconds('results', Number((event.currentTarget as HTMLInputElement).value))} />
+        <input type="number" min="0" max={MAX_STAGE_DURATION_SECONDS} step="0.1" class="w-24 rounded border px-2 py-1 text-slate-900 dark:bg-slate-900 dark:text-slate-100" value={presentation.results.durationSeconds} disabled={!presentation.enabled || !presentation.resultsEnabled} onchange={(event) => setStageSeconds('results', Number((event.currentTarget as HTMLInputElement).value))} />
       </label>
       <label class="flex items-center gap-2">
         <input type="checkbox" bind:checked={presentation.onlyOnFullChart} onchange={savePresentation} disabled={!presentation.enabled} />
@@ -723,15 +723,15 @@
     <div class="flex flex-wrap items-center gap-3 text-sm" aria-label="Replay overlay style">
       <label class="flex items-center gap-1">
         Opacity (0–1)
-        <input type="number" min="0" max="1" step="0.05" value={0.65} class="w-20 rounded border px-2 py-1 text-slate-900" disabled={!connected} onchange={(event) => saveReplay({ opacity: Number((event.currentTarget as HTMLInputElement).value) })} />
+        <input type="number" min="0" max="1" step="0.05" value={0.65} class="w-20 rounded border px-2 py-1 text-slate-900 dark:bg-slate-900 dark:text-slate-100" disabled={!connected} onchange={(event) => saveReplay({ opacity: Number((event.currentTarget as HTMLInputElement).value) })} />
       </label>
       <label class="flex items-center gap-1">
         Radius (px)
-        <input type="number" min="0.1" max="1024" step="0.5" value={28} class="w-20 rounded border px-2 py-1 text-slate-900" disabled={!connected} onchange={(event) => saveReplay({ radius: Number((event.currentTarget as HTMLInputElement).value) })} />
+        <input type="number" min="0.1" max="1024" step="0.5" value={28} class="w-20 rounded border px-2 py-1 text-slate-900 dark:bg-slate-900 dark:text-slate-100" disabled={!connected} onchange={(event) => saveReplay({ radius: Number((event.currentTarget as HTMLInputElement).value) })} />
       </label>
       <label class="flex items-center gap-1">
         Thickness (px)
-        <input type="number" min="0.1" max="256" step="0.5" value={4} class="w-20 rounded border px-2 py-1 text-slate-900" disabled={!connected} onchange={(event) => saveReplay({ thickness: Number((event.currentTarget as HTMLInputElement).value) })} />
+        <input type="number" min="0.1" max="256" step="0.5" value={4} class="w-20 rounded border px-2 py-1 text-slate-900 dark:bg-slate-900 dark:text-slate-100" disabled={!connected} onchange={(event) => saveReplay({ thickness: Number((event.currentTarget as HTMLInputElement).value) })} />
       </label>
     </div>
     <label class="flex items-center gap-2 text-sm">
@@ -746,7 +746,7 @@
     {#if watermarkMode === 'custom_with_default' || watermarkMode === 'custom_only'}
       <label class="flex flex-wrap items-center gap-2 pl-6 text-sm">
         <span>Custom watermark text</span>
-        <input type="text" class="min-w-0 flex-1 rounded border px-2 py-1 text-slate-900" maxlength={DESKTOP_WATERMARK_TEXT_MAX_LENGTH} value={watermarkText} disabled={!connected} onchange={(event) => saveWatermarkText((event.currentTarget as HTMLInputElement).value)} />
+        <input type="text" class="min-w-0 flex-1 rounded border px-2 py-1 text-slate-900 dark:bg-slate-900 dark:text-slate-100" maxlength={DESKTOP_WATERMARK_TEXT_MAX_LENGTH} value={watermarkText} disabled={!connected} onchange={(event) => saveWatermarkText((event.currentTarget as HTMLInputElement).value)} />
       </label>
     {/if}
   </section>
@@ -763,11 +763,11 @@
       </label>
       <label class="flex items-center gap-1">
         <span>Width</span>
-        <input type="number" min="2" max="8192" step="2" class="w-24 rounded border px-2 py-1 text-slate-900" bind:value={outputWidth} disabled={!connected} />
+        <input type="number" min="2" max="8192" step="2" class="w-24 rounded border px-2 py-1 text-slate-900 dark:bg-slate-900 dark:text-slate-100" bind:value={outputWidth} disabled={!connected} />
       </label>
       <label class="flex items-center gap-1">
         <span>Height</span>
-        <input type="number" min="2" max="8192" step="2" class="w-24 rounded border px-2 py-1 text-slate-900" bind:value={outputHeight} disabled={!connected} />
+        <input type="number" min="2" max="8192" step="2" class="w-24 rounded border px-2 py-1 text-slate-900 dark:bg-slate-900 dark:text-slate-100" bind:value={outputHeight} disabled={!connected} />
       </label>
       <label class="flex items-center gap-1">
         <span>HUD</span>
@@ -801,12 +801,12 @@
     <div class="flex flex-wrap items-center gap-2 text-sm">
       <label class="flex items-center gap-1">
         Name
-        <input type="text" class="w-48 rounded border px-2 py-1 text-slate-900" bind:value={profileName} disabled={!connected} />
+        <input type="text" class="w-48 rounded border px-2 py-1 text-slate-900 dark:bg-slate-900 dark:text-slate-100" bind:value={profileName} disabled={!connected} />
       </label>
       <button type="button" class="rounded border px-3 py-1 disabled:opacity-50" onclick={saveCurrentProfile} disabled={!connected}>Save current settings</button>
     </div>
     <div class="flex flex-wrap items-center gap-2 text-sm">
-      <select class="rounded border px-2 py-1 text-slate-900" bind:value={selectedProfileId} disabled={!connected} aria-label="Saved profile">
+      <select class="rounded border px-2 py-1 text-slate-900 dark:bg-slate-900 dark:text-slate-100" bind:value={selectedProfileId} disabled={!connected} aria-label="Saved profile">
         <option value="">Select a profile…</option>
         {#each profiles as profile (profile.id)}
           <option value={profile.id}>{profile.name}</option>
