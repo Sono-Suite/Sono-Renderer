@@ -31,7 +31,30 @@ compares against that newer source instead.
   them first would not repay compiling twice, since rendering already proceeds
   meanwhile.
 - Step 5: not attempted.
-- Step 6: not done.
+- Step 6: done, below.
+
+## Final timing
+
+One Windows PC, 640 x 360, 60 s renders, median of five alternating runs.
+"Before" is `c792cd48`, which compiled before the first frame; "after" is
+`cca7349a`. Frames were identical across both and the interpreter on all six
+charts. Interpreter times did not move.
+
+| Chart | Whole render, before to after (s) | Interpreter (s) | Chart logic p99, before to after (ms) |
+| --- | --- | --- | --- |
+| DisplayHolic | 10.57 to 9.22 | 8.11 | 6.5 to 13.9 |
+| bike | 12.24 to 11.25 | 12.58 | 15.7 to 16.6 |
+| exorcist | 10.04 to 9.05 | 8.61 | 5.5 to 8.6 |
+| Signal | 8.84 to 7.26 | 6.23 | 2.4 to 5.7 |
+| DisplayHolic, notes x10 | 31.53 to 31.76 | 34.86 | 53.9 to 53.4 |
+| Horizon engine | 4.01 to 4.10 | 3.92 | 0.45 to 0.53 |
+
+The higher p99 comes from the compiler sharing the processor with the render
+while it works, which for these short renders is much of the run: per-frame
+times on DisplayHolic drop below the interpreter's only after the switch. The
+first frame now appears after about 1.3 s there (1.07 s interpreted) instead of
+after 3 s of compiling plus 0.5 s. The step 2 gate, a first frame no slower than
+interpreted, is therefore not met.
 
 ## Initial measurements
 
