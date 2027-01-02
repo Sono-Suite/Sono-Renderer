@@ -20,15 +20,17 @@ fn assert_close(actual: f64, expected: f64) {
 
 #[test]
 fn arctan2_uses_sonolus_y_then_x_argument_order_across_axes_and_quadrants() {
+    // Binary32 results of the Testing VM's atan2 (tests/reference_vm/float_math.rs).
+    // The pi/4 and 3pi/4 cases differ from the std constants in the last bit.
     let cases = [
-        (1.0, 0.0, std::f64::consts::FRAC_PI_2),
+        (1.0, 0.0, f64::from(1.570_796_4_f32)),
         (0.0, 1.0, 0.0),
-        (-1.0, 0.0, -std::f64::consts::FRAC_PI_2),
-        (0.0, -1.0, std::f64::consts::PI),
-        (1.0, 1.0, std::f64::consts::FRAC_PI_4),
-        (1.0, -1.0, 3.0 * std::f64::consts::FRAC_PI_4),
-        (-1.0, -1.0, -3.0 * std::f64::consts::FRAC_PI_4),
-        (-1.0, 1.0, -std::f64::consts::FRAC_PI_4),
+        (-1.0, 0.0, f64::from(-1.570_796_4_f32)),
+        (0.0, -1.0, f64::from(3.141_592_7_f32)),
+        (1.0, 1.0, f64::from(0.785_398_1_f32)),
+        (1.0, -1.0, f64::from(2.356_194_5_f32)),
+        (-1.0, -1.0, f64::from(-2.356_194_5_f32)),
+        (-1.0, 1.0, f64::from(-0.785_398_1_f32)),
     ];
 
     for (y, x, expected) in cases {

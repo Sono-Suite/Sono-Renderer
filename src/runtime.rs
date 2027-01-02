@@ -153,6 +153,14 @@ use helpers::{
     resource_id, spawn_archetype, stream_value, trace_value, truth,
 };
 
+/// The `block=… index=…` wording of memory events; the loop report parses it.
+fn cell_label(cell: Option<(i64, usize)>) -> String {
+    match cell {
+        Some((block, slot)) => format!("block={block} index={slot}"),
+        None => "block=none index=none".to_string(),
+    }
+}
+
 pub struct WatchVm<'a> {
     nodes: &'a [crate::watch::EngineNode],
     pub memory: Memory,
@@ -2087,7 +2095,10 @@ impl<'a> WatchVm<'a> {
                 let cell = watch_cell(block, shifted_index(x, y, stride));
                 let value = self.read_cell(cell);
                 self.record_diagnostic(|| {
-                    format!("GetShifted node={index} cell={cell:?} x={x} y={y} stride={stride} value={value}")
+                    format!(
+                        "GetShifted node={index} {} x={x} y={y} stride={stride} value={value}",
+                        cell_label(cell)
+                    )
                 });
                 Ok(value)
             }
@@ -2120,7 +2131,10 @@ impl<'a> WatchVm<'a> {
                 }
 
                 self.record_diagnostic(|| {
-                    format!("{name} node={index} cell={cell:?} old={old} new={result}")
+                    format!(
+                        "{name} node={index} {} old={old} new={result}",
+                        cell_label(cell)
+                    )
                 });
                 Ok(result)
             }
@@ -2142,7 +2156,10 @@ impl<'a> WatchVm<'a> {
                     self.memory_set(block, slot, result, index)?;
                 }
                 self.record_diagnostic(|| {
-                    format!("{name} node={index} cell={cell:?} x={x} y={y} stride={stride} old={old} new={result}")
+                    format!(
+                        "{name} node={index} {} x={x} y={y} stride={stride} old={old} new={result}",
+                        cell_label(cell)
+                    )
                 });
                 Ok(result)
             }
@@ -2236,7 +2253,10 @@ impl<'a> WatchVm<'a> {
                     self.memory_set(block, slot, new, index)?;
                 }
                 self.record_diagnostic(|| {
-                    format!("{name} node={index} cell={address:?} x={x} y={y} stride={stride} old={old} new={new}")
+                    format!(
+                        "{name} node={index} {} x={x} y={y} stride={stride} old={old} new={new}",
+                        cell_label(address)
+                    )
                 });
                 Ok(if name.contains("Pre") { old } else { new })
             }

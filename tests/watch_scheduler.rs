@@ -364,6 +364,7 @@ fn execution_trace_is_bounded_filters_writes_and_resolves_stops() {
     .unwrap();
     trace.lock().unwrap().effect_names.insert(7, "#HOLD".into());
     let mut vm = WatchVm::new(&nodes);
+    vm.context.effect_clips.insert(7);
     vm.context.execution_trace = Some(trace.clone());
     vm.execute(4).unwrap();
     vm.execute(7).unwrap();
@@ -482,6 +483,7 @@ fn particle_host_move_destroy_and_missing_id_preserve_handle_identity() {
     ]))
     .unwrap();
     let mut vm = WatchVm::new(&nodes);
+    vm.context.particle_effects.insert(7);
     vm.context.time = 5.0;
     assert_eq!(vm.execute(9).unwrap(), 0.0);
     assert!(vm
@@ -491,8 +493,19 @@ fn particle_host_move_destroy_and_missing_id_preserve_handle_identity() {
         .unwrap()
         .instances()
         .is_empty());
-    assert_eq!(vm.execute(6).unwrap(), 0.0);
-    assert_eq!(vm.execute(7).unwrap(), 0.0);
+    // A spawn returns the instance's random handle; later calls must use that handle.
+    let handle = vm.execute(6).unwrap();
+    assert!((1.0..2.0).contains(&handle), "handle {handle}");
+    let mover_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+        {"value":handle},
+        {"value":0},{"value":0},{"value":0},{"value":1},
+        {"value":1},{"value":1},{"value":1},{"value":0},
+        {"func":"MoveParticleEffect","args":[0,1,2,3,4,5,6,7,8]}
+    ]))
+    .unwrap();
+    let mut mover = WatchVm::new(&mover_nodes);
+    mover.context = vm.context.clone();
+    assert_eq!(mover.execute(9).unwrap(), 0.0);
     let instance = vm
         .context
         .particle_instances
@@ -519,7 +532,14 @@ fn particle_host_move_destroy_and_missing_id_preserve_handle_identity() {
             .len(),
         1
     );
-    assert_eq!(vm.execute(8).unwrap(), 0.0);
+    let destroy_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+        {"value":handle},
+        {"func":"DestroyParticleEffect","args":[0]}
+    ]))
+    .unwrap();
+    let mut destroyer = WatchVm::new(&destroy_nodes);
+    destroyer.context = vm.context.clone();
+    assert_eq!(destroyer.execute(1).unwrap(), 0.0);
     assert!(vm
         .context
         .particle_instances
@@ -527,5 +547,8 @@ fn particle_host_move_destroy_and_missing_id_preserve_handle_identity() {
         .unwrap()
         .instances()
         .is_empty());
-    assert_eq!(vm.execute(6).unwrap(), 1.0);
+    // The next spawn gets a new handle, distinct from the destroyed one.
+    let next_handle = vm.execute(6).unwrap();
+    assert!((1.0..2.0).contains(&next_handle), "handle {next_handle}");
+    assert_ne!(next_handle, handle);
 }

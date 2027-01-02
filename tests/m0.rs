@@ -1035,6 +1035,7 @@ fn watch_vm_executes_control_memory_math_and_draw() {
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.context.skin_sprites.insert(1);
     assert_eq!(vm.execute(4).unwrap(), 5.0);
     assert_eq!(vm.memory.get(1000, 2), 5.0);
     assert_eq!(vm.execute(7).unwrap(), 5.0);
@@ -1083,6 +1084,7 @@ fn watch_draw_negative_one_is_oracle_verified_noop_and_execution_continues() {
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.context.skin_sprites.insert(1);
 
     assert_eq!(vm.execute(24).unwrap(), 0.0);
     assert_eq!(vm.display_list.sprites.len(), 1);
@@ -1108,7 +1110,7 @@ fn watch_draw_negative_one_evaluates_other_arguments_before_noop() {
 }
 
 #[test]
-fn watch_draw_negative_two_keeps_existing_rejection() {
+fn watch_draw_negative_two_draws_nothing_without_error() {
     use renderer::watch::EngineNode as N;
     let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
         {"value":-2}, {"value":-0.2}, {"value":-0.2}, {"value":-0.2},
@@ -1119,8 +1121,8 @@ fn watch_draw_negative_two_keeps_existing_rejection() {
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
 
-    let error = vm.execute(11).unwrap_err();
-    assert!(format!("{error:#}").contains("sprite id is outside u32 range"));
+    // Sonolus 1.1.5: a sprite id that names no sprite draws nothing and raises no error.
+    assert_eq!(vm.execute(11).unwrap(), 0.0);
     assert!(vm.display_list.sprites.is_empty());
 }
 
@@ -1136,6 +1138,8 @@ fn watch_curved_draw_emits_tessellated_patches_with_source_uvs() {
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    // Sonolus 1.1.5 draws only sprites the skin has.
+    vm.context.skin_sprites.insert(0);
 
     assert_eq!(vm.execute(14).unwrap(), 0.0);
     assert_eq!(vm.display_list.sprites.len(), 2);
@@ -1694,6 +1698,7 @@ fn watch_host_attaches_callback_and_draw_node_provenance() {
     }))
     .unwrap();
     let mut runtime = renderer::watch_runtime::WatchRuntime::new(&watch, &level).unwrap();
+    runtime.context.skin_sprites.insert(7);
     let report = runtime.frame(0.0).unwrap();
     let provenance = report.display_list.sprites[0].provenance.as_ref().unwrap();
     assert_eq!(provenance.entity_id, Some(0));
@@ -2566,7 +2571,7 @@ fn watch_vm_unlerp_uses_range_then_value_and_clamps_only_when_requested() {
 }
 
 #[test]
-fn watch_vm_ease_in_out_quad_matches_sonolus_piecewise_curve_without_clamping() {
+fn watch_vm_ease_in_out_quad_matches_sonolus_piecewise_curve_with_clamping() {
     let samples = [
         (0.0, 0.0),
         (0.25, 0.125),
@@ -2574,8 +2579,9 @@ fn watch_vm_ease_in_out_quad_matches_sonolus_piecewise_curve_without_clamping() 
         (0.5, 0.5),
         (0.75, 0.875),
         (1.0, 1.0),
-        (-0.5, 0.5),
-        (1.5, 0.5),
+        // Inputs clamp to [0, 1] first: -0.5 is 0, 1.5 is 1 (Testing VM ref_ease).
+        (-0.5, 0.0),
+        (1.5, 1.0),
     ];
 
     for (input, expected) in samples {
@@ -2591,45 +2597,47 @@ fn watch_vm_ease_in_out_quad_matches_sonolus_piecewise_curve_without_clamping() 
 
 #[test]
 fn watch_vm_implements_all_documented_sonolus_easing_curves() {
-    // Reference samples at x=0.25 and x=0.75 calculated from the
-    // specification-linked easings.net equations. Two interior points also
-    // exercise both halves of each InOut/OutIn curve.
+    // Binary32 reference samples at x=0.25 and x=0.75 from the Testing VM's
+    // Sonolus 1.1.5 easing curves (tests/reference_vm/oracle_helpers.rs). InOutBack
+    // has no 1.525 factor and InOutElastic uses the 10.75 phase, as the Testing VM
+    // records in docs/REFERENCE_VM.md. Two interior points also exercise both
+    // halves of each InOut/OutIn curve.
     let cases = [
-        ("EaseInSine", 0.07612046748871326, 0.6173165676349102),
+        ("EaseInSine", 0.07612049579620361, 0.6173166036605835),
         ("EaseInQuad", 0.0625, 0.5625),
         ("EaseInCubic", 0.015625, 0.421875),
         ("EaseInQuart", 0.00390625, 0.31640625),
         ("EaseInQuint", 0.0009765625, 0.2373046875),
-        ("EaseInExpo", 0.005524271728019903, 0.1767766952966369),
-        ("EaseInCirc", 0.031754163448145745, 0.3385621722338523),
-        ("EaseInBack", -0.0641365625, 0.1825903124999997),
-        ("EaseInElastic", -0.005524271728019903, 0.08838834764831845),
-        ("EaseOutSine", 0.3826834323650898, 0.9238795325112867),
+        ("EaseInExpo", 0.005524271633476019, 0.1767766922712326),
+        ("EaseInCirc", 0.031754136085510254, 0.3385621905326843),
+        ("EaseInBack", -0.0641365647315979, 0.18259024620056152),
+        ("EaseInElastic", -0.005524271633476019, 0.0883883535861969),
+        ("EaseOutSine", 0.3826834559440613, 0.9238795042037964),
         ("EaseOutQuad", 0.4375, 0.9375),
         ("EaseOutCubic", 0.578125, 0.984375),
         ("EaseOutQuart", 0.68359375, 0.99609375),
         ("EaseOutQuint", 0.7626953125, 0.9990234375),
-        ("EaseOutExpo", 0.8232233047033631, 0.99447572827198),
-        ("EaseOutCirc", 0.6614378277661477, 0.9682458365518543),
-        ("EaseOutBack", 0.8174096875000002, 1.0641365625),
-        ("EaseOutElastic", 0.9116116523516816, 1.00552427172802),
-        ("EaseInOutSine", 0.1464466094067262, 0.8535533905932737),
+        ("EaseOutExpo", 0.8232232928276062, 0.9944757223129272),
+        ("EaseOutCirc", 0.6614378094673157, 0.9682458639144897),
+        ("EaseOutBack", 0.8174097537994385, 1.0641365051269531),
+        ("EaseOutElastic", 0.9116116166114807, 1.0055242776870728),
+        ("EaseInOutSine", 0.1464466154575348, 0.8535534143447876),
         ("EaseInOutQuad", 0.125, 0.875),
         ("EaseInOutCubic", 0.0625, 0.9375),
         ("EaseInOutQuart", 0.03125, 0.96875),
         ("EaseInOutQuint", 0.015625, 0.984375),
         ("EaseInOutExpo", 0.015625, 0.984375),
-        ("EaseInOutCirc", 0.0669872981077807, 0.9330127018922193),
-        ("EaseInOutBack", -0.09968184375, 1.09968184375),
-        ("EaseInOutElastic", 0.011969444423734044, 0.988030555576266),
-        ("EaseOutInSine", 0.3535533905932737, 0.6464466094067263),
+        ("EaseInOutCirc", 0.0669873058795929, 0.9330127239227295),
+        ("EaseInOutBack", -0.04384875297546387, 1.0438487529754639),
+        ("EaseInOutElastic", -0.007812506519258022, 1.0078125),
+        ("EaseOutInSine", 0.3535534143447876, 0.6464465856552124),
         ("EaseOutInQuad", 0.375, 0.625),
         ("EaseOutInCubic", 0.4375, 0.5625),
         ("EaseOutInQuart", 0.46875, 0.53125),
         ("EaseOutInQuint", 0.484375, 0.515625),
         ("EaseOutInExpo", 0.484375, 0.515625),
-        ("EaseOutInCirc", 0.4330127018922193, 0.5669872981077807),
-        ("EaseOutInBack", 0.54384875, 0.45615125),
+        ("EaseOutInCirc", 0.4330126941204071, 0.5669872760772705),
+        ("EaseOutInBack", 0.5438487529754639, 0.45615124702453613),
         ("EaseOutInElastic", 0.5078125, 0.4921875),
     ];
 
@@ -2656,12 +2664,13 @@ fn watch_vm_implements_all_documented_sonolus_easing_curves() {
 }
 
 #[test]
-fn watch_vm_easing_extrapolates_without_undocumented_clamping() {
+fn watch_vm_easing_clamps_inputs_to_the_unit_interval() {
+    // Sonolus 1.1.5 clamps every easing input to [0, 1] before evaluating the curve.
     for (name, input, expected) in [
-        ("EaseInQuad", -0.5, 0.25),
-        ("EaseOutQuad", 1.5, 0.75),
-        ("EaseInOutQuad", -0.5, 0.5),
-        ("EaseOutInQuad", 1.5, 2.5),
+        ("EaseInQuad", -0.5, 0.0),
+        ("EaseOutQuad", 1.5, 1.0),
+        ("EaseInOutQuad", -0.5, 0.0),
+        ("EaseOutInQuad", 1.5, 1.0),
     ] {
         let nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
             {"value":input}, {"func":name,"args":[0]}
@@ -2681,6 +2690,8 @@ fn watch_vm_play_scheduled_emits_timeline_effect_and_returns_zero() {
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    // Sonolus 1.1.5 schedules only clips the engine has loaded.
+    vm.context.effect_clips.insert(7);
     vm.context.time = 1.0;
     assert_eq!(vm.execute(3).unwrap(), 0.0);
     assert_eq!(vm.scheduled_effects.len(), 1);
@@ -2701,13 +2712,16 @@ fn watch_vm_play_scheduled_emits_timeline_effect_and_returns_zero() {
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.context.effect_clips.insert(7);
     vm.context.time = 1.0;
     assert_eq!(vm.execute(3).unwrap(), 0.0);
     assert!(!vm.scheduled_effects[0].has_required_lead_time);
 }
 
 #[test]
-fn watch_vm_immediate_audio_emits_commands_and_shares_loop_handles() {
+fn watch_vm_immediate_audio_is_ignored_and_loop_calls_return_zero() {
+    // Sonolus 1.1.5 Watch ignores immediate Play, PlayLooped and StopLooped: their
+    // operands still run, nothing is emitted, and each call returns 0.
     let play_nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
         {"value": 12}, {"value": 0.25}, {"func":"Play","args":[0,1]},
         {"value": 13}, {"func":"PlayLooped","args":[3]}
@@ -2718,21 +2732,7 @@ fn watch_vm_immediate_audio_emits_commands_and_shares_loop_handles() {
     assert_eq!(play_vm.execute(2).unwrap(), 0.0);
     let instance_id = play_vm.execute(4).unwrap();
     assert_eq!(instance_id, 0.0);
-    assert_eq!(
-        play_vm.audio_events,
-        vec![
-            renderer::runtime::AudioEffectEvent::Play {
-                clip_id: 12,
-                minimum_distance: 0.25,
-                requested_at: 1.5,
-            },
-            renderer::runtime::AudioEffectEvent::StartLoop {
-                instance_id: 0,
-                clip_id: 13,
-                requested_at: 1.5,
-            }
-        ]
-    );
+    assert!(play_vm.audio_events.is_empty());
 
     let stop_nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
         {"value": instance_id}, {"func":"StopLooped","args":[0]}
@@ -2742,13 +2742,7 @@ fn watch_vm_immediate_audio_emits_commands_and_shares_loop_handles() {
     stop_vm.context = play_vm.context.clone();
     stop_vm.context.time = 2.0;
     assert_eq!(stop_vm.execute(1).unwrap(), 0.0);
-    assert_eq!(
-        stop_vm.audio_events,
-        vec![renderer::runtime::AudioEffectEvent::StopLoop {
-            instance_id: 0,
-            requested_at: 2.0,
-        }]
-    );
+    assert!(stop_vm.audio_events.is_empty());
 }
 
 #[test]
@@ -2767,6 +2761,7 @@ fn watch_vm_play_looped_scheduled_returns_unique_ids_and_retains_schedule() {
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.context.effect_clips.extend([7, 9]);
     vm.context.time = 2.0;
 
     let final_id = vm.execute(16).unwrap();
@@ -2785,10 +2780,27 @@ fn watch_vm_play_looped_scheduled_returns_unique_ids_and_retains_schedule() {
     assert_ne!(events[0].instance_id, events[1].instance_id);
     assert_ne!(events[0].instance_id, events[2].instance_id);
     assert_ne!(events[1].instance_id, events[2].instance_id);
-    assert_eq!(vm.memory.get(10000, 0), events[0].instance_id as f64);
-    assert_eq!(vm.memory.get(10000, 1), events[1].instance_id as f64);
-    assert_eq!(vm.memory.get(10000, 2), events[2].instance_id as f64);
-    assert_eq!(final_id, events[2].instance_id as f64);
+    // The VM returns random binary32 handles in [1, 2). The script stores each returned
+    // handle, and the host records the handle's bit pattern as the event's instance id.
+    let handle_of = |instance_id: i64| f64::from(f32::from_bits(instance_id as u32));
+    let handles = [
+        vm.memory.get(10000, 0),
+        vm.memory.get(10000, 1),
+        vm.memory.get(10000, 2),
+    ];
+    for handle in handles {
+        assert!(
+            (1.0..2.0).contains(&handle),
+            "handle {handle} outside [1, 2)"
+        );
+    }
+    assert_ne!(handles[0], handles[1]);
+    assert_ne!(handles[0], handles[2]);
+    assert_ne!(handles[1], handles[2]);
+    assert_eq!(handles[0], handle_of(events[0].instance_id));
+    assert_eq!(handles[1], handle_of(events[1].instance_id));
+    assert_eq!(handles[2], handle_of(events[2].instance_id));
+    assert_eq!(final_id, handles[2]);
 }
 
 #[test]
@@ -2799,6 +2811,7 @@ fn watch_vm_play_looped_scheduled_ids_are_shared_between_callback_vms() {
     ]))
     .unwrap();
     let mut first = renderer::runtime::WatchVm::new(&nodes);
+    first.context.effect_clips.insert(7);
     let first_id = first.execute(2).unwrap();
 
     let mut second = renderer::runtime::WatchVm::new(&nodes);
@@ -2825,6 +2838,7 @@ fn watch_vm_stop_looped_scheduled_targets_instance_and_returns_zero() {
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.context.effect_clips.insert(7);
     vm.context.time = 4.0;
 
     assert_eq!(vm.execute(12).unwrap(), 0.0);
@@ -2859,7 +2873,9 @@ fn watch_vm_stop_looped_scheduled_accepts_shared_id_from_another_callback_vm() {
     ]))
     .unwrap();
     let mut play_vm = renderer::runtime::WatchVm::new(&play_nodes);
+    play_vm.context.effect_clips.insert(7);
     let loop_id = play_vm.execute(2).unwrap();
+    assert!((1.0..2.0).contains(&loop_id), "loop handle {loop_id}");
 
     let stop_nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
         {"value": loop_id}, {"value": 8.0},
@@ -2869,34 +2885,44 @@ fn watch_vm_stop_looped_scheduled_accepts_shared_id_from_another_callback_vm() {
     let mut stop_vm = renderer::runtime::WatchVm::new(&stop_nodes);
     stop_vm.context = play_vm.context.clone();
     assert_eq!(stop_vm.execute(2).unwrap(), 0.0);
+    // The stop records the handle's binary32 bit pattern as its instance id.
     assert_eq!(
-        stop_vm.scheduled_looped_effect_stops[0].instance_id as f64,
+        f64::from(f32::from_bits(
+            stop_vm.scheduled_looped_effect_stops[0].instance_id as u32
+        )),
         loop_id
     );
 }
 
 #[test]
 fn watch_vm_destroy_particle_effect_emits_instance_command_and_returns_zero() {
+    // Spawn, then destroy the returned handle: the command names the host's instance.
     let nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
-        {"value": 17},
-        {"func":"DestroyParticleEffect","args":[0]}
+        {"value": 7},
+        {"value": 1},
+        {"func":"SpawnParticleEffect","args":[0,1,1,1,1,1,1,1,1,1,1]},
+        {"func":"DestroyParticleEffect","args":[2]}
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.context.particle_effects.insert(7);
 
-    assert_eq!(vm.execute(1).unwrap(), 0.0);
+    assert_eq!(vm.execute(3).unwrap(), 0.0);
     assert_eq!(
         vm.destroyed_particle_effects,
-        vec![renderer::runtime::DestroyedParticleEffect { particle_id: 17 }]
+        vec![renderer::runtime::DestroyedParticleEffect { particle_id: 0 }]
     );
 
-    for invalid in [1.5, f64::NAN, f64::INFINITY] {
+    // A handle naming no live instance leaves the host nothing to destroy.
+    for unknown in [17.0, 1.5, 0.0, -1.0] {
         let nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(
-            serde_json::json!([{"value": invalid}, {"func":"DestroyParticleEffect","args":[0]}]),
+            serde_json::json!([{"value": unknown}, {"func":"DestroyParticleEffect","args":[0]}]),
         )
         .unwrap();
         let mut vm = renderer::runtime::WatchVm::new(&nodes);
-        assert!(vm.execute(1).is_err(), "accepted invalid id {invalid}");
+        assert_eq!(vm.execute(1).unwrap(), 0.0, "handle {unknown}");
+        assert!(vm.destroyed_particle_effects.is_empty());
+        assert!(vm.particle_events.is_empty());
     }
 
     let no_args: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
@@ -2911,8 +2937,14 @@ fn watch_vm_destroy_particle_effect_emits_instance_command_and_returns_zero() {
 #[test]
 fn watch_host_reports_destroy_particle_effect_from_entity_callback() {
     let watch: renderer::watch::WatchData = serde_json::from_value(serde_json::json!({
-        "archetypes":[{"name":"Thing","updateParallel":{"index":1}}],
-        "nodes":[{"value": 29}, {"func":"DestroyParticleEffect","args":[0]}]
+        "particle":{"effects":[{"name":"fx","id":29}]},
+        "archetypes":[{"name":"Thing","updateParallel":{"index":3}}],
+        "nodes":[
+            {"value": 29},
+            {"value": 1},
+            {"func":"SpawnParticleEffect","args":[0,1,1,1,1,1,1,1,1,1,1]},
+            {"func":"DestroyParticleEffect","args":[2]}
+        ]
     }))
     .unwrap();
     let level: renderer::formats::LevelData = serde_json::from_value(serde_json::json!({
@@ -2920,10 +2952,13 @@ fn watch_host_reports_destroy_particle_effect_from_entity_callback() {
     }))
     .unwrap();
     let mut runtime = renderer::watch_runtime::WatchRuntime::new(&watch, &level).unwrap();
+    runtime
+        .bind_particle_effect_names(&["fx".to_string()].into_iter().collect())
+        .unwrap();
 
     let report = runtime.frame(0.0).unwrap();
     assert_eq!(report.destroyed_particle_effects.len(), 1);
-    assert_eq!(report.destroyed_particle_effects[0].particle_id, 29);
+    assert_eq!(report.destroyed_particle_effects[0].particle_id, 0);
 }
 
 #[test]
@@ -2943,8 +2978,11 @@ fn watch_vm_spawn_particle_effect_returns_unique_ids_and_can_be_destroyed() {
 
     let first_nodes = spawn_nodes(7.0, 0.0);
     let mut spawner = renderer::runtime::WatchVm::new(&first_nodes);
+    spawner.context.particle_effects.extend([7, 8]);
     spawner.context.time = 3.25;
-    assert_eq!(spawner.execute(11).unwrap(), 0.0);
+    // A spawn returns the random binary32 handle of the new instance, in [1, 2).
+    let first_handle = spawner.execute(11).unwrap();
+    assert!((1.0..2.0).contains(&first_handle), "handle {first_handle}");
     let first = spawner.particle_events[0].clone();
     assert!(matches!(
         &first,
@@ -2960,7 +2998,12 @@ fn watch_vm_spawn_particle_effect_returns_unique_ids_and_can_be_destroyed() {
     let second_nodes = spawn_nodes(8.0, 1.0);
     let mut second_spawner = renderer::runtime::WatchVm::new(&second_nodes);
     second_spawner.context = spawner.context.clone();
-    assert_eq!(second_spawner.execute(11).unwrap(), 1.0);
+    let second_handle = second_spawner.execute(11).unwrap();
+    assert!(
+        (1.0..2.0).contains(&second_handle),
+        "handle {second_handle}"
+    );
+    assert_ne!(second_handle, first_handle);
     assert!(matches!(
         &second_spawner.particle_events[0],
         renderer::runtime::ParticleEffectEvent::Spawn(instance)
@@ -2974,7 +3017,7 @@ fn watch_vm_spawn_particle_effect_returns_unique_ids_and_can_be_destroyed() {
     }
 
     let destroy_nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(
-        serde_json::json!([{"value": 0}, {"func":"DestroyParticleEffect","args":[0]}]),
+        serde_json::json!([{"value": first_handle}, {"func":"DestroyParticleEffect","args":[0]}]),
     )
     .unwrap();
     let mut destroyer = renderer::runtime::WatchVm::new(&destroy_nodes);
@@ -2992,8 +3035,9 @@ fn watch_vm_spawn_particle_effect_returns_unique_ids_and_can_be_destroyed() {
     // A fresh run starts from the same allocator state and produces the same ID.
     let fresh_nodes = spawn_nodes(7.0, 0.0);
     let mut fresh = renderer::runtime::WatchVm::new(&fresh_nodes);
+    fresh.context.particle_effects.insert(7);
     fresh.context.time = 3.25;
-    assert_eq!(fresh.execute(11).unwrap(), 0.0);
+    assert_eq!(fresh.execute(11).unwrap(), first_handle);
     assert_eq!(fresh.particle_events, vec![first]);
 }
 
@@ -3011,6 +3055,7 @@ fn watch_vm_move_particle_effect_updates_live_instance_and_emits_corners() {
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.context.particle_effects.insert(3);
     assert_eq!(vm.execute(20).unwrap(), 0.0);
     let instance_id = 0;
     let expected_corners = [[10.0, 11.0], [12.0, 13.0], [14.0, 15.0], [16.0, 17.0]];
@@ -3037,12 +3082,8 @@ fn watch_vm_move_particle_effect_requires_documented_argument_count() {
 }
 
 #[test]
-fn watch_vm_spawn_particle_effect_rejects_invalid_arity_and_identifier() {
-    for values in [
-        vec![1.0; 10],
-        vec![1.0; 12],
-        vec![1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-    ] {
+fn watch_vm_spawn_particle_effect_rejects_arity_and_ignores_invalid_identifier() {
+    for values in [vec![1.0; 10], vec![1.0; 12]] {
         let mut nodes: Vec<renderer::watch::EngineNode> = values
             .iter()
             .map(|value| serde_json::json!({"value": value}))
@@ -3073,18 +3114,43 @@ fn watch_vm_spawn_particle_effect_rejects_invalid_arity_and_identifier() {
             .is_empty());
     }
 
-    for invalid_id in [f64::NAN, f64::INFINITY] {
-        let nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
-            {"value": 9000}, {"value": 0}, {"func":"Get","args":[0,1]},
-            {"value": 0}, {"value": 0}, {"value": 0}, {"value": 0},
-            {"value": 0}, {"value": 0}, {"value": 0}, {"value": 0},
-            {"value": 1}, {"value": 0},
-            {"func":"SpawnParticleEffect","args":[2,3,4,5,6,7,8,9,10,11,12]}
-        ]))
-        .unwrap();
+    // Sonolus 1.1.5: an effect id that is not an exact integer names no effect, so the
+    // spawn returns 0 without an error and creates no instance.
+    // Each id is built as a graph node: 1.5 as a literal, NaN as 0/0 and infinity as 1/0.
+    let invalid_ids: [(&str, Vec<serde_json::Value>); 3] = [
+        ("1.5", vec![serde_json::json!({"value": 1.5})]),
+        (
+            "NaN",
+            vec![
+                serde_json::json!({"value": 0}),
+                serde_json::json!({"value": 0}),
+                serde_json::json!({"func":"Divide","args":[0,1]}),
+            ],
+        ),
+        (
+            "Infinity",
+            vec![
+                serde_json::json!({"value": 1}),
+                serde_json::json!({"value": 0}),
+                serde_json::json!({"func":"Divide","args":[0,1]}),
+            ],
+        ),
+    ];
+    for (label, id_nodes) in invalid_ids {
+        let id_index = id_nodes.len() - 1;
+        let mut graph = id_nodes;
+        let first_operand = graph.len();
+        graph.extend((0..10).map(|_| serde_json::json!({"value": 0})));
+        let spawn_index = graph.len();
+        let mut args = vec![id_index];
+        args.extend(first_operand..spawn_index);
+        graph.push(serde_json::json!({"func":"SpawnParticleEffect","args":args}));
+        let nodes: Vec<renderer::watch::EngineNode> =
+            serde_json::from_value(serde_json::Value::Array(graph)).unwrap();
         let mut vm = renderer::runtime::WatchVm::new(&nodes);
-        vm.memory.set(9000, 0, invalid_id);
-        assert!(vm.execute(13).is_err(), "accepted effect id {invalid_id}");
+        vm.context.particle_effects.insert(0);
+        assert_eq!(vm.execute(spawn_index).unwrap(), 0.0, "effect id {label}");
+        assert!(vm.particle_events.is_empty(), "effect id {label}");
         assert!(vm
             .context
             .particle_instances
@@ -3140,6 +3206,7 @@ fn watch_host_reports_particle_spawn_events_from_callbacks() {
     }))
     .unwrap();
     let mut runtime = renderer::watch_runtime::WatchRuntime::new(&watch, &level).unwrap();
+    runtime.context.particle_effects.insert(4);
 
     let report = runtime.frame(0.0).unwrap();
     assert!(matches!(
@@ -3164,6 +3231,7 @@ fn watch_host_reports_scheduled_effect_commands_from_entity_callbacks() {
     }))
     .unwrap();
     let mut runtime = renderer::watch_runtime::WatchRuntime::new(&watch, &level).unwrap();
+    runtime.context.effect_clips.insert(12);
     let report = runtime.frame(0.0).unwrap();
     assert_eq!(report.scheduled_effects.len(), 1);
     assert_eq!(report.scheduled_effects[0].clip_id, 12);
@@ -3172,7 +3240,7 @@ fn watch_host_reports_scheduled_effect_commands_from_entity_callbacks() {
 }
 
 #[test]
-fn watch_host_includes_immediate_audio_commands_in_frame_report() {
+fn watch_host_ignores_immediate_play_in_frame_report() {
     let watch: renderer::watch::WatchData = serde_json::from_value(serde_json::json!({
         "archetypes":[{"name":"Thing","updateParallel":{"index":2}}],
         "nodes":[
@@ -3185,15 +3253,9 @@ fn watch_host_includes_immediate_audio_commands_in_frame_report() {
     }))
     .unwrap();
     let mut runtime = renderer::watch_runtime::WatchRuntime::new(&watch, &level).unwrap();
+    // Sonolus 1.1.5 Watch ignores an immediate Play: nothing is reported.
     let report = runtime.frame(0.0).unwrap();
-    assert_eq!(
-        report.audio_events,
-        vec![renderer::runtime::AudioEffectEvent::Play {
-            clip_id: 7,
-            minimum_distance: f64::from(0.1_f32),
-            requested_at: 0.0,
-        }]
-    );
+    assert!(report.audio_events.is_empty());
 }
 
 #[test]
@@ -3213,6 +3275,7 @@ fn watch_host_reports_scheduled_loop_stops_from_entity_callbacks() {
     }))
     .unwrap();
     let mut runtime = renderer::watch_runtime::WatchRuntime::new(&watch, &level).unwrap();
+    runtime.context.effect_clips.insert(17);
     let report = runtime.frame(0.0).unwrap();
     assert_eq!(report.scheduled_looped_effects.len(), 1);
     assert_eq!(report.scheduled_looped_effect_stops.len(), 1);
@@ -3234,6 +3297,8 @@ fn watch_draw_trace_preserves_non_finite_values_and_compound_memory_inputs() {
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
     vm.set_draw_tracing(true);
+    // The Draw's sprite id is node 0, the value 1.
+    vm.context.skin_sprites.insert(1);
     assert_eq!(vm.execute(6).unwrap(), 0.0);
     let trace = vm.display_list.sprites[0].trace.as_ref().unwrap();
     assert_eq!(
@@ -3678,9 +3743,10 @@ fn watch_vm_debug_events_preserve_order_signed_zero_and_nonblocking_pause() {
         renderer::runtime::DebugEvent::Log {
             value, value_text, ..
         } => {
+            // A constant -0.0 is +0.0 in Sonolus 1.1.5.
             assert_eq!(*value, 0.0);
-            assert!(value.is_sign_negative());
-            assert_eq!(value_text, "-0");
+            assert!(!value.is_sign_negative());
+            assert_eq!(value_text, "0");
         }
         event => panic!("expected log event, got {event:?}"),
     }
@@ -4032,19 +4098,26 @@ fn watch_while_two_argument_form_returns_zero_after_false_condition() {
 }
 
 #[test]
-fn watch_while_single_body_repeats_until_break_and_returns_break_value() {
+fn watch_while_repeats_until_block_break_and_returns_break_value() {
+    // Sonolus 1.1.5: While takes a condition and a body, and Break only leaves a Block.
+    // The condition is the constant 1, so the loop is ended by a two-level Break from
+    // inside the inner Block to the outer Block that wraps the While.
     use renderer::watch::EngineNode as N;
     let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
         {"value":2000},{"value":0},{"value":1},{"value":3},
         {"func":"SetAdd","args":[0,1,2]},
         {"func":"Get","args":[0,1]},{"func":"GreaterOr","args":[5,3]},
-        {"value":1},{"value":99},{"func":"Break","args":[7,8]},
+        {"value":2},{"value":99},{"func":"Break","args":[7,8]},
         {"value":0},{"func":"If","args":[6,9,10]},
-        {"func":"Execute","args":[4,11]},{"func":"While","args":[12]}
+        {"func":"Execute","args":[4,11]},
+        {"func":"Block","args":[12]},
+        {"value":1},
+        {"func":"While","args":[14,13]},
+        {"func":"Block","args":[15]}
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
-    assert_eq!(vm.execute(13).unwrap(), 99.0);
+    assert_eq!(vm.execute(16).unwrap(), 99.0);
     assert_eq!(vm.memory.get(2000, 0), 3.0);
 }
 
@@ -4283,6 +4356,13 @@ fn watch_vm_local_entity_block_bounds_do_not_alias_adjacent_rows() {
         assert!(memory[..32].iter().all(|value| *value == 33.0));
         assert!(memory[32..].iter().all(|value| *value == 44.0));
     }
-    assert!(vm.execute(10).is_err());
+    // An out-of-range write is skipped without an error; Set returns its operand.
+    assert_eq!(vm.execute(10).unwrap(), 99.0);
+    {
+        let memory = vm.context.entity_shared_memory_array.read().unwrap();
+        assert_eq!(memory.len(), 64);
+        assert!(memory[..32].iter().all(|value| *value == 33.0));
+        assert!(memory[32..].iter().all(|value| *value == 44.0));
+    }
     assert_eq!(vm.context.entity_data_array.read().unwrap().len(), 64);
 }
