@@ -148,10 +148,30 @@ impl SonoGccProgram {
         bail!("Sono-GCC native compilation is unsupported in renderer-core")
     }
 
+    pub(crate) fn cache_key(_watch: &crate::watch::WatchData) -> Result<String> {
+        bail!("Sono-GCC process cache is unsupported in renderer-core")
+    }
+
     pub(crate) fn compile_if_process_cached(
         _watch: &crate::watch::WatchData,
     ) -> Result<Option<SonoGccCompileResult>> {
         bail!("Sono-GCC process cache is unsupported in renderer-core")
+    }
+}
+
+/// Nothing is ever pending here: there is no native compiler.
+pub(crate) enum PendingProgram {
+    Precompiling(String),
+}
+
+impl PendingProgram {
+    pub(crate) fn start(_watch: &crate::watch::WatchData) -> Result<Self> {
+        bail!("Sono-GCC native compilation is unsupported in renderer-core")
+    }
+
+    pub(crate) fn poll(&self) -> Option<Result<SonoGccCompileResult, String>> {
+        let Self::Precompiling(_) = self;
+        None
     }
 }
 

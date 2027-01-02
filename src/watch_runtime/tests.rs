@@ -921,15 +921,15 @@ mod ui_configuration_tests {
             return;
         }
         assert!(runtime.sono_gcc_program.is_none());
-        assert!(runtime.sono_gcc_precompile_deferred);
+        assert!(runtime.sono_gcc_pending.is_some());
         assert!(runtime
             .execution_mode_status()
-            .contains("precompile pending; using Sono VM"));
+            .contains("using Sono VM until it is ready"));
 
         crate::sono_gcc::precompile_with_progress(&watch, || {}).unwrap();
         runtime.set_execution_mode_with_compile_policy(WatchExecutionMode::SonoGcc, false);
         assert!(runtime.sono_gcc_program.is_some());
-        assert!(!runtime.sono_gcc_precompile_deferred);
+        assert!(runtime.sono_gcc_pending.is_none());
         assert_eq!(
             runtime.sono_gcc_cache_hit,
             crate::sono_gcc::CacheHit::Process

@@ -796,6 +796,10 @@ impl<'a> EventSession<'a> {
             .map(watch_compile_metrics_to_performance)
     }
 
+    pub(crate) fn compile_report(&self) -> std::sync::Arc<crate::watch_runtime::CompileReport> {
+        self.stepper.runtime.compile_report()
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new_configured(
         watch: &'a WatchData,
@@ -1023,6 +1027,10 @@ impl<'a> FrameSession<'a> {
             .runtime
             .performance_compile_metrics()
             .map(watch_compile_metrics_to_performance)
+    }
+
+    pub(crate) fn compile_report(&self) -> std::sync::Arc<crate::watch_runtime::CompileReport> {
+        self.stepper.runtime.compile_report()
     }
 
     pub(crate) fn parallel_updates_status(&self) -> String {

@@ -546,3 +546,55 @@ fn a_compiler_panic_leaves_the_runtime_on_the_interpreter() {
     // The process cache is still usable: the same graph compiles afterwards.
     assert_eq!(precompile(&watch).unwrap().cache_hit, CacheHit::None);
 }
+
+#[test]
+fn switching_to_compiled_code_at_any_frame_changes_nothing() {
+    // Each frame adds the time to entity memory and draws at that sum.
+    let watch: WatchData = serde_json::from_value(serde_json::json!({
+        "archetypes":[{"name":"Worker","updateSequential":{"index":9}}],
+        "nodes":[
+            {"value":4000}, {"value":0}, {"value":1001}, {"value":1},
+            {"func":"Get","args":[0,1]}, {"func":"Get","args":[2,1]},
+            {"func":"Add","args":[4,5]}, {"func":"Set","args":[0,1,6]},
+            {"func":"Draw","args":[3,4,4,4,4,4,4,4,4,3,3]},
+            {"func":"Execute","args":[7,8]}
+        ]
+    }))
+    .unwrap();
+    let level: crate::formats::LevelData = serde_json::from_value(serde_json::json!({
+        "entities":[{"archetype":"Worker","data":[]}]
+    }))
+    .unwrap();
+    const FRAMES: usize = 6;
+    // `None` stays interpreted; `Some(k)` has its program from frame `k`.
+    let run = |switch_at: Option<usize>| {
+        let mut runtime = crate::watch_runtime::WatchRuntime::new(&watch, &level).unwrap();
+        runtime.context.skin_sprites.insert(1);
+        let slot = Arc::new(OnceLock::new());
+        if switch_at.is_some() {
+            runtime.await_program(PendingProgram::Compiling(Arc::clone(&slot)));
+        }
+        let frames: Vec<String> = (0..FRAMES)
+            .map(|frame| {
+                if switch_at == Some(frame) {
+                    let compiled =
+                        SonoGccProgram::compile_cached_detailed_with_progress(&watch, || {});
+                    assert!(slot.set(Ok(compiled.unwrap())).is_ok());
+                }
+                let report = runtime.frame(frame as f64 * 0.25).unwrap();
+                assert_eq!(report.display_list.sprites.len(), 1);
+                assert_eq!(
+                    runtime.has_compiled_program(),
+                    switch_at.is_some_and(|switch| frame >= switch)
+                );
+                format!("{:?}", report.display_list)
+            })
+            .collect();
+        frames
+    };
+    let interpreted = run(None);
+    assert_ne!(interpreted[1], interpreted[FRAMES - 1]);
+    for switch_at in 0..FRAMES {
+        assert_eq!(run(Some(switch_at)), interpreted, "switch at {switch_at}");
+    }
+}

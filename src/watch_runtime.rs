@@ -34,7 +34,7 @@ use crate::{
         ParticleEffectEvent, ScheduledEffect, ScheduledLifeChange, ScheduledLoopedEffect,
         ScheduledLoopedEffectStop, VmContext, WatchCompatibilityPolicy, WatchVm,
     },
-    sono_gcc::{SonoGccProgram, WatchExecutionMode},
+    sono_gcc::{PendingProgram, SonoGccCompileResult, SonoGccProgram, WatchExecutionMode},
     watch::{WatchArchetype, WatchData},
 };
 use anyhow::{anyhow, bail, Context, Result};
@@ -267,6 +267,21 @@ pub struct WatchDiagnosticTarget {
     pub event_capacity: usize,
 }
 
+/// Status and timings of the last Sono-GCC program a session received, for a
+/// caller that created the session before the program was ready.
+pub(crate) type CompileReport = std::sync::Mutex<Option<(String, Option<WatchCompileMetrics>)>>;
+
+/// When a Sono-GCC program is compiled, relative to the frames that use it.
+#[derive(Clone, Copy)]
+enum CompilePolicy {
+    /// Before returning.
+    Blocking,
+    /// On another thread, switching between frames.
+    Background,
+    /// By someone else; switch between frames once it is cached.
+    Precompiled,
+}
+
 /// Watch host. Level entities are kept in source order; callback `order` only
 /// changes the order within a lifecycle system and ties preserve source order.
 pub struct WatchRuntime<'a> {
@@ -318,7 +333,8 @@ pub struct WatchRuntime<'a> {
     ordered_parallel_callbacks: BTreeMap<(LifecycleStage, usize), bool>,
     sono_gcc_program: Option<Arc<SonoGccProgram>>,
     sono_gcc_compile_error: Option<String>,
-    sono_gcc_precompile_deferred: bool,
+    sono_gcc_pending: Option<PendingProgram>,
+    sono_gcc_report: Arc<CompileReport>,
     sono_gcc_compile_time: Duration,
     sono_gcc_native_load_time: Duration,
     sono_gcc_cache_lookup_time: Duration,
@@ -699,7 +715,7 @@ impl<'a> WatchRuntime<'a> {
 
     pub fn set_execution_mode(&mut self, mode: WatchExecutionMode) {
         self.bump_config_epoch();
-        self.set_execution_mode_with_compile_policy(mode, true);
+        self.apply_execution_mode(mode, CompilePolicy::Blocking);
     }
 
     pub fn runtime_mode(&self) -> crate::experimental_vm::RuntimeMode {
@@ -794,28 +810,42 @@ impl<'a> WatchRuntime<'a> {
         }
     }
 
+    /// `compile_on_demand`: compile on another thread and switch to the program
+    /// between frames. Otherwise only use one that is precompiled elsewhere.
     pub(crate) fn set_execution_mode_with_compile_policy(
         &mut self,
         mode: WatchExecutionMode,
         compile_on_demand: bool,
     ) {
+        let policy = if compile_on_demand {
+            CompilePolicy::Background
+        } else {
+            CompilePolicy::Precompiled
+        };
+        self.apply_execution_mode(mode, policy);
+    }
+
+    fn apply_execution_mode(&mut self, mode: WatchExecutionMode, policy: CompilePolicy) {
         self.bump_config_epoch();
         let mode = if self.runtime_mode != crate::experimental_vm::RuntimeMode::Strict {
             WatchExecutionMode::Interpreter
         } else {
             mode
         };
-        if self.execution_mode == mode
-            && (mode == WatchExecutionMode::Interpreter
-                || self.sono_gcc_program.is_some()
-                || !compile_on_demand && !self.sono_gcc_precompile_deferred)
-        {
+        let settled = match policy {
+            CompilePolicy::Blocking => self.sono_gcc_program.is_some(),
+            CompilePolicy::Background => {
+                self.sono_gcc_program.is_some() || self.sono_gcc_pending.is_some()
+            }
+            CompilePolicy::Precompiled => self.sono_gcc_pending.is_none(),
+        };
+        if self.execution_mode == mode && (mode == WatchExecutionMode::Interpreter || settled) {
             return;
         }
         self.execution_mode = mode;
         self.sono_gcc_program = None;
         self.sono_gcc_compile_error = None;
-        self.sono_gcc_precompile_deferred = false;
+        self.sono_gcc_pending = None;
         self.sono_gcc_compile_time = Duration::ZERO;
         self.sono_gcc_native_load_time = Duration::ZERO;
         self.sono_gcc_cache_lookup_time = Duration::ZERO;
@@ -836,44 +866,103 @@ impl<'a> WatchRuntime<'a> {
                         .to_owned(),
                 );
             } else {
-                let result = if compile_on_demand {
-                    let control = self.host_control.clone();
-                    SonoGccProgram::compile_cached_detailed_with_progress(&self.watch, move || {
-                        control.report_phase(WatchHostPhase::Compiling)
-                    })
-                } else {
-                    let cached = SonoGccProgram::compile_if_process_cached(&self.watch);
-                    self.sono_gcc_precompile_deferred = cached.as_ref().is_ok_and(Option::is_none);
-                    cached.and_then(|cached| {
-                        cached.ok_or_else(|| {
-                            anyhow!("background precompilation has not loaded this graph yet")
-                        })
-                    })
-                };
-                self.host_control.report_phase(WatchHostPhase::Preparing);
-                match result {
-                    Ok(result) => {
-                        self.sono_gcc_compile_time = result.timings.compilation;
-                        self.sono_gcc_native_load_time = result.timings.native_load;
-                        self.sono_gcc_cache_lookup_time = result.timings.cache_lookup;
-                        self.sono_gcc_graph_identity_time = result.timings.graph_identity;
-                        self.sono_gcc_disk_validation_time = result.timings.disk_validation;
-                        self.sono_gcc_metadata_reconstruction_time =
-                            result.timings.metadata_reconstruction;
-                        self.sono_gcc_cache_write_time = result.timings.cache_write;
-                        self.sono_gcc_cache_key = Some(result.cache_key);
-                        self.sono_gcc_cache_hit = result.cache_hit;
-                        self.sono_gcc_cache_write_error = result.cache_write_error;
-                        self.sono_gcc_graph_nodes = result.graph_nodes;
-                        self.sono_gcc_compiled_operations = result.compiled_operations;
-                        self.sono_gcc_eligible_operations = result.eligible_operations;
-                        self.sono_gcc_program = Some(result.program);
+                match policy {
+                    CompilePolicy::Blocking => {
+                        let control = self.host_control.clone();
+                        let result = SonoGccProgram::compile_cached_detailed_with_progress(
+                            &self.watch,
+                            move || control.report_phase(WatchHostPhase::Compiling),
+                        );
+                        self.host_control.report_phase(WatchHostPhase::Preparing);
+                        self.install_compiled(result.map_err(|error| format!("{error:#}")));
                     }
-                    Err(error) => self.sono_gcc_compile_error = Some(format!("{error:#}")),
+                    CompilePolicy::Background => match PendingProgram::start(&self.watch) {
+                        Ok(pending) => {
+                            self.sono_gcc_pending = Some(pending);
+                            self.adopt_compiled_program();
+                        }
+                        Err(error) => self.sono_gcc_compile_error = Some(format!("{error:#}")),
+                    },
+                    CompilePolicy::Precompiled => {
+                        match SonoGccProgram::compile_if_process_cached(&self.watch) {
+                            Ok(Some(result)) => self.install_compiled(Ok(result)),
+                            Ok(None) => match SonoGccProgram::cache_key(&self.watch) {
+                                Ok(key) => {
+                                    self.sono_gcc_pending = Some(PendingProgram::Precompiling(key))
+                                }
+                                Err(error) => {
+                                    self.sono_gcc_compile_error = Some(format!("{error:#}"))
+                                }
+                            },
+                            Err(error) => self.sono_gcc_compile_error = Some(format!("{error:#}")),
+                        }
+                    }
                 }
             }
             self.host_control.log(self.execution_mode_status());
         }
+    }
+
+    /// Switch to a program that has become ready. Callbacks produce the same
+    /// results either way, so this may happen between any two frames.
+    fn adopt_compiled_program(&mut self) {
+        let Some(outcome) = self
+            .sono_gcc_pending
+            .as_ref()
+            .and_then(PendingProgram::poll)
+        else {
+            return;
+        };
+        self.sono_gcc_pending = None;
+        self.install_compiled(outcome);
+        self.host_control.log(self.execution_mode_status());
+    }
+
+    fn install_compiled(&mut self, outcome: Result<SonoGccCompileResult, String>) {
+        match outcome {
+            Ok(result) => {
+                self.sono_gcc_compile_time = result.timings.compilation;
+                self.sono_gcc_native_load_time = result.timings.native_load;
+                self.sono_gcc_cache_lookup_time = result.timings.cache_lookup;
+                self.sono_gcc_graph_identity_time = result.timings.graph_identity;
+                self.sono_gcc_disk_validation_time = result.timings.disk_validation;
+                self.sono_gcc_metadata_reconstruction_time = result.timings.metadata_reconstruction;
+                self.sono_gcc_cache_write_time = result.timings.cache_write;
+                self.sono_gcc_cache_key = Some(result.cache_key);
+                self.sono_gcc_cache_hit = result.cache_hit;
+                self.sono_gcc_cache_write_error = result.cache_write_error;
+                self.sono_gcc_graph_nodes = result.graph_nodes;
+                self.sono_gcc_compiled_operations = result.compiled_operations;
+                self.sono_gcc_eligible_operations = result.eligible_operations;
+                self.sono_gcc_program = Some(result.program);
+            }
+            Err(error) => self.sono_gcc_compile_error = Some(error),
+        }
+        if let Ok(mut report) = self.sono_gcc_report.lock() {
+            *report = Some((
+                self.execution_mode_status(),
+                self.performance_compile_metrics(),
+            ));
+        }
+    }
+
+    /// Select Sono-GCC with a program the test delivers when it chooses.
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn await_program(&mut self, pending: PendingProgram) {
+        self.execution_mode = WatchExecutionMode::SonoGcc;
+        self.sono_gcc_pending = Some(pending);
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn has_compiled_program(&self) -> bool {
+        self.sono_gcc_program.is_some()
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn compile_report(&self) -> Arc<CompileReport> {
+        Arc::clone(&self.sono_gcc_report)
     }
 
     pub fn execution_mode_status(&self) -> String {
@@ -901,13 +990,10 @@ impl<'a> WatchRuntime<'a> {
                     self.sono_gcc_cache_write_error.as_ref().map_or_else(String::new, |error| format!("; cache persistence unavailable: {error}")),
                     self.sono_gcc_cache_key.as_deref().unwrap_or("unknown")
                 ),
-                (_, Some(error)) if self.sono_gcc_precompile_deferred => format!(
-                    "Sono-GCC precompile pending; using Sono VM for this render: {error}"
-                ),
                 (_, Some(error)) => {
                     format!("Sono-GCC unavailable; falling back to Sono VM: {error}")
                 }
-                _ => "Sono-GCC selected; native compilation has not completed; using Sono VM".to_owned(),
+                _ => "Sono-GCC is compiling; using Sono VM until it is ready".to_owned(),
             },
         }
     }
@@ -1063,7 +1149,8 @@ impl<'a> WatchRuntime<'a> {
             ordered_parallel_callbacks: BTreeMap::new(),
             sono_gcc_program: None,
             sono_gcc_compile_error: None,
-            sono_gcc_precompile_deferred: false,
+            sono_gcc_pending: None,
+            sono_gcc_report: Arc::default(),
             sono_gcc_compile_time: Duration::ZERO,
             sono_gcc_native_load_time: Duration::ZERO,
             sono_gcc_cache_lookup_time: Duration::ZERO,
@@ -1522,6 +1609,7 @@ impl<'a> WatchRuntime<'a> {
 
     /// Advance one deterministic Watch frame at a caller-supplied time.
     pub fn frame(&mut self, time: f64) -> Result<FrameReport> {
+        self.adopt_compiled_program();
         self.host_control.check_cancelled()?;
         if !time.is_finite() {
             bail!("Watch frame time must be finite");

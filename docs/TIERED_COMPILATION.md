@@ -7,6 +7,20 @@ the reference; it is not optimized. v1.3.9 is published only after this work, th
 Testing VM audit and the production changes that follow it are merged and
 validated.
 
+## Status
+
+The Testing VM audit and the production changes that followed it are on `dev`,
+ahead of further compiler work. The measurements below predate them; step 6
+compares against that newer source instead.
+
+- Step 1: compile errors and panics fall back to the interpreter. The child
+  process and marker file are not done.
+- Step 2: done. A render that compiles on demand starts on the interpreter and
+  switches between frames once the program is ready; a session waiting for
+  background precompilation switches the same way. Performance benchmark samples
+  whose graph is not yet cached therefore time a mix of both.
+- Steps 3 to 6: not started.
+
 ## Initial measurements
 
 One Windows PC, 640 x 360, 60 s renders, two runs each, source `698b2866`.
@@ -80,7 +94,7 @@ interpreter on the six cases above.
 4. **Web baseline, then background T1 in the browser.** No new interface stalls.
 5. **T2 prototype.** Hand-inline the costliest callback. Continue only if that
    callback is at least twice as fast.
-6. **Measure and report** all six cases, mean and p99, against `698b2866`.
+6. **Measure and report** all six cases, mean and p99, against `c792cd48`.
 
 ## References
 

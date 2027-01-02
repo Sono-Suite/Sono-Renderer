@@ -16,7 +16,7 @@ use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::{
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -43,6 +43,7 @@ pub(crate) struct SonoGccProgram {
     callbacks: usize,
     compiled_operations: u64,
     eligible_operations: u64,
+    graph_nodes: usize,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -67,6 +68,7 @@ pub enum CacheHit {
     Persistent,
 }
 
+#[derive(Clone)]
 pub(crate) struct SonoGccCompileResult {
     pub program: Arc<SonoGccProgram>,
     pub cache_key: String,
@@ -189,6 +191,59 @@ fn process_cache() -> &'static ProcessCache {
     &CACHE
 }
 
+/// A program a running session is still waiting for. It is picked up between
+/// frames, so a render starts on the interpreter instead of waiting.
+pub(crate) enum PendingProgram {
+    /// Compiled elsewhere (background precompilation): look it up by key.
+    Precompiling(String),
+    /// Compiled by a thread this session started.
+    Compiling(Arc<OnceLock<Result<SonoGccCompileResult, String>>>),
+}
+
+impl PendingProgram {
+    /// Compile `watch` on a new thread, unless the program is already cached.
+    pub(crate) fn start(watch: &WatchData) -> Result<Self> {
+        let slot = Arc::new(OnceLock::new());
+        if let Some(result) = SonoGccProgram::compile_if_process_cached(watch)? {
+            let _ = slot.set(Ok(result));
+            return Ok(Self::Compiling(slot));
+        }
+        let watch = watch.clone();
+        let filled = Arc::clone(&slot);
+        std::thread::Builder::new()
+            .name("sono-gcc-compile".to_owned())
+            .spawn(move || {
+                let result = SonoGccProgram::compile_cached_detailed_with_progress(&watch, || {});
+                let _ = filled.set(result.map_err(|error| format!("{error:#}")));
+            })?;
+        Ok(Self::Compiling(slot))
+    }
+
+    /// The outcome, once there is one. Never waits.
+    pub(crate) fn poll(&self) -> Option<Result<SonoGccCompileResult, String>> {
+        match self {
+            Self::Precompiling(key) => {
+                let started = Instant::now();
+                let cache = process_cache().try_lock().ok()?;
+                let (_, program) = cache.iter().find(|(candidate, _)| candidate == key)?;
+                let timings = CompileTimings {
+                    cache_lookup: started.elapsed(),
+                    ..CompileTimings::default()
+                };
+                let nodes = program.graph_nodes;
+                Some(Ok(SonoGccProgram::result(
+                    Arc::clone(program),
+                    key.clone(),
+                    CacheHit::Process,
+                    timings,
+                    nodes,
+                )))
+            }
+            Self::Compiling(slot) => slot.get().cloned(),
+        }
+    }
+}
+
 impl SonoGccProgram {
     pub(crate) fn callback_count(&self) -> usize {
         self.callbacks
@@ -218,10 +273,11 @@ impl SonoGccProgram {
             .count() as u64;
         let compiled_operations = reachable.iter().filter(|&&node| coverage[node]).count() as u64;
         Ok(Self {
-            native: guard_panics(|| NativeProgram::compile(&module))?,
+            native: NativeProgram::compile(&module)?,
             callbacks: module.report.compiled_callbacks,
             compiled_operations,
             eligible_operations: operations,
+            graph_nodes: nodes.len(),
         })
     }
 
@@ -242,6 +298,11 @@ impl SonoGccProgram {
             cache_write_error: None,
             program,
         }
+    }
+
+    /// The key `compile_if_process_cached` and the cache use for this graph.
+    pub(crate) fn cache_key(watch: &WatchData) -> Result<String> {
+        graph_key(&watch.nodes, &callback_roots(watch))
     }
 
     /// Return a program only when this process already has the exact graph.
@@ -301,7 +362,8 @@ impl SonoGccProgram {
         }
         on_compile_start();
         let compiling = Instant::now();
-        let program = Arc::new(Self::compile_roots(&watch.nodes, &roots)?);
+        // Caught here, inside the lock, so a panic cannot poison the cache.
+        let program = Arc::new(guard_panics(|| Self::compile_roots(&watch.nodes, &roots))?);
         timings.compilation = compiling.elapsed();
         if cache.len() >= PROCESS_CACHE_ENTRIES {
             cache.remove(0);

@@ -1429,6 +1429,7 @@ fn export_using_tools_controlled_once(
     let watch_traversals = std::cell::Cell::new(0);
     let watch_execution_status = std::cell::RefCell::new(String::new());
     let sono_gcc_metrics = std::cell::RefCell::new(initial_sono_gcc_metrics);
+    let compile_report = std::cell::RefCell::new(None);
     let make_session = || {
         let mut session = FrameSession::new_configured_with_sources_and_watermark(
             &package.watch,
@@ -1482,6 +1483,7 @@ fn export_using_tools_controlled_once(
         if sono_gcc_metrics.borrow().is_none() {
             *sono_gcc_metrics.borrow_mut() = session.performance_compile_metrics();
         }
+        *compile_report.borrow_mut() = Some(session.compile_report());
         *watch_execution_status.borrow_mut() = format!(
             "{}; {}",
             session.execution_mode_status(),
@@ -2654,7 +2656,21 @@ fn export_using_tools_controlled_once(
         p.record("Total export", start.elapsed());
         p.print(start.elapsed());
     }
-    let watch_execution_status = watch_execution_status.borrow().clone();
+    let mut watch_execution_status = watch_execution_status.borrow().clone();
+    // A program compiled on another thread arrives after the session is made.
+    let compiled = compile_report
+        .borrow()
+        .as_ref()
+        .and_then(|report| report.lock().ok()?.clone());
+    if let Some((status, metrics)) = compiled {
+        let parallel = watch_execution_status.split_once("; parallel ");
+        let parallel = parallel.map(|(_, rest)| format!("; parallel {rest}"));
+        watch_execution_status = status + &parallel.unwrap_or_default();
+        if sono_gcc_metrics.borrow().is_none() {
+            *sono_gcc_metrics.borrow_mut() =
+                metrics.map(crate::offline::watch_compile_metrics_to_performance);
+        }
+    }
     control.check()?;
     publish_validated_export(final_file, request.output)?;
     progress.phase(ExportPhase::Complete, None);
