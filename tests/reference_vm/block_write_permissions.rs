@@ -13,7 +13,7 @@
 //! - 4104 is not a Watch block: it reads 0 and ignores writes.
 //!
 //! A denied write is skipped and the instruction still yields its value. The write rows of
-//! `spawnTime` and `despawnTime` follow the pages and are not verified.
+//! all eight callbacks and the `updateSpawn` reads were checked on 1.1.5.
 
 use super::*;
 
