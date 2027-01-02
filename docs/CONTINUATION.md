@@ -22,13 +22,24 @@ report it and stop.
 **Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
 v1.7.0, v1.8.0, then maintenance (v1.4.0 split in two, owner, 2026-12-29). Maintenance starts after v1.8.0. VM work is in v1.3.0. None starts without a new owner instruction.
 
-## v1.3.9 prepared, not tagged (2027-01-01)
+## v1.3.9 published and verified (2027-01-02)
 
-On `dev`: the Sonolus 1.1.5 corrections to the Testing VM and production, and
-the first tiered compilation work ([TIERED_COMPILATION.md](TIERED_COMPILATION.md)).
-Remaining: confirmation that no further corrections are coming, before-and-after
-timing on an idle PC, Windows and Linux certification, then publication. CI does
-not run every test or `clippy`; `release.yml` does, so run both before tagging.
+Tag `v1.3.9` at `b6239996` (release run 53272522886, every job succeeded): the
+Sonolus 1.1.5 corrections to the Testing VM and production, and the first tiered
+compilation work ([TIERED_COMPILATION.md](TIERED_COMPILATION.md)). Windows and
+Linux certification passed 10/10 each. Published checksums, attestations and
+manifest commits match. The portable Windows build reports 1.3.9; a 60-second,
+60 fps full-engine render switched to Sono-GCC compiled code and its 3600 frames
+matched the interpreter's.
+
+Known limits: a render shorter than the compile (about 4 s for the largest
+engine tried) stays on the interpreter, and the slowest 1% of frames of chart
+logic are slower while the compiler shares the CPU. Hang detection and
+headless-job supervision are not done, web compiled speed is not measured, and
+FIX-44, FIX-51 and the unreproduced preview glitch beside the score stay open.
+
+CI does not run every test or `clippy`; `release.yml` does, so run both before
+tagging.
 
 ## v1.3.8 published and verified (2027-01-01)
 
