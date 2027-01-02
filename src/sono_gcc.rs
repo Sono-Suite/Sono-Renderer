@@ -9,6 +9,8 @@
 //! Earlier releases generated Rust and built it with the user's `rustc`. The
 //! names here (the mode, precompile reports and cache commands) are unchanged.
 
+pub mod recovery;
+
 use crate::runtime::NativeProgram;
 use crate::watch::{EngineNode, WatchData};
 use crate::watch_wasm_jit::{self, CompileMode, CompiledWasmModule};

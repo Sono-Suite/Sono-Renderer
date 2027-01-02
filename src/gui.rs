@@ -2451,6 +2451,9 @@ struct Desktop {
     options_engine_is_default: bool,
     loaded_watch: Option<(PathBuf, Arc<crate::watch::WatchData>)>,
     gcc_status: GccUiStatus,
+    /// Held while compiled code may run, so that a crash is noticed next time.
+    gcc_marker: Option<crate::sono_gcc::recovery::CrashMarker>,
+    gcc_crash_notice: bool,
     show_gcc_details: bool,
     arbitrary_index: usize,
     arbitrary_value: f64,
@@ -2817,6 +2820,8 @@ impl Default for Desktop {
             options_engine_is_default: false,
             loaded_watch: None,
             gcc_status: GccUiStatus::Disabled,
+            gcc_marker: None,
+            gcc_crash_notice: false,
             show_gcc_details: false,
             arbitrary_index: 0,
             arbitrary_value: 0.0,
@@ -6750,6 +6755,38 @@ impl Desktop {
             });
         });
         self.engine_job = Some(EngineJob { result: rx, worker });
+    }
+
+    /// Turn Sono-GCC off for an engine whose last compiled run died.
+    fn guard_against_gcc_crashes(&mut self) {
+        use crate::sono_gcc::recovery::{self, CrashMarker};
+        let engine = &self.config.engine;
+        if !should_precompile(self.config.execution_mode) || engine.as_os_str().is_empty() {
+            self.gcc_marker = None;
+            return;
+        }
+        if self
+            .gcc_marker
+            .as_ref()
+            .is_some_and(|marker| marker.engine() == engine)
+        {
+            return;
+        }
+        self.gcc_marker = None;
+        // Tests share no state with the installed app.
+        if cfg!(test) {
+            return;
+        }
+        let directory = recovery::marker_directory();
+        if recovery::take_crashed(&directory, engine) {
+            self.config.execution_mode = crate::sono_gcc::WatchExecutionMode::Interpreter;
+            self.gcc_crash_notice = true;
+        } else if matches!(
+            self.gcc_status,
+            GccUiStatus::Compiling { .. } | GccUiStatus::Ready(_)
+        ) {
+            self.gcc_marker = Some(CrashMarker::arm(&directory, engine));
+        }
     }
 
     fn set_gcc_report(&mut self, report: crate::sono_gcc::SonoGccPrecompileReport) {
@@ -13923,7 +13960,14 @@ impl Desktop {
                         "Sono-GCC (Experimental)",
                     );
                 });
+                if self.gcc_crash_notice {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        "Sono-GCC was turned off because the app closed unexpectedly while it was in use with this engine. Select it again to retry.",
+                    );
+                }
                 if self.config.execution_mode == crate::sono_gcc::WatchExecutionMode::SonoGcc {
+                    self.gcc_crash_notice = false;
                     ui.label(
                         egui::RichText::new(
                             "This experimental compilation backend may be slower than the optimized interpreter, encounter compilation failures, produce unexpected behaviour or break compatibility with certain engines. The optimized interpreter is recommended for normal use.",
@@ -16810,6 +16854,7 @@ impl Desktop {
 
 impl eframe::App for Desktop {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.guard_against_gcc_crashes();
         self.poll_file_loads(ctx);
         // Recovery is application-scoped: changing tabs or showing Welcome
         // must not suspend a pending composition checkpoint.

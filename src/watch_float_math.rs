@@ -16,7 +16,8 @@
 // use the upstream "u35" accuracy routines (about 3.5 ULP); pow uses the "u10"
 // routine (about 1 ULP). Arguments and results are f32.
 
-#![allow(clippy::excessive_precision)]
+// Constants stay written as upstream writes them.
+#![allow(clippy::excessive_precision, clippy::approx_constant)]
 
 #[path = "watch_float_math/table.rs"]
 mod table;

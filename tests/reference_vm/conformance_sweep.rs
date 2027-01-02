@@ -10,6 +10,8 @@
 //! the sizes of data-dependent blocks, slots past one entity's row, and
 //! operand counts it rejects but production accepts (the application's
 //! behaviour for them is not established).
+// Expected values are written out as numbers on purpose.
+#![allow(clippy::approx_constant)]
 
 use super::*;
 use renderer::runtime::{ParticleEffectEvent, WatchVm};

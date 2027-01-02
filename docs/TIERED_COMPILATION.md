@@ -13,8 +13,11 @@ The Testing VM audit and the production changes that followed it are on `dev`,
 ahead of further compiler work. The measurements below predate them; step 6
 compares against that newer source instead.
 
-- Step 1: compile errors and panics fall back to the interpreter. The child
-  process and marker file are not done.
+- Step 1: done. Compile errors and panics fall back to the interpreter.
+  `render-video --vm sono-gcc` renders in a child process that is restarted on
+  the interpreter if it crashes. The desktop app, whose exports run in its own
+  process, turns Sono-GCC off for an engine after closing unexpectedly. A hang
+  is not detected, and headless job exports are not supervised.
 - Step 2: done. A render that compiles on demand starts on the interpreter and
   switches between frames once the program is ready; a session waiting for
   background precompilation switches the same way. Performance benchmark samples

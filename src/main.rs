@@ -3263,6 +3263,18 @@ fn run_cli(cli: Cli) -> Result<()> {
                     defaults_label
                 );
             }
+            // Compiled code runs in a child process, restarted on the
+            // interpreter if it crashes.
+            if config.execution_mode == renderer::sono_gcc::WatchExecutionMode::SonoGcc {
+                use renderer::sono_gcc::recovery;
+                match recovery::role() {
+                    recovery::Role::Supervisor => std::process::exit(recovery::supervise()?),
+                    recovery::Role::Interpreter => {
+                        config.execution_mode = renderer::sono_gcc::WatchExecutionMode::Interpreter;
+                    }
+                    recovery::Role::Compiled => {}
+                }
+            }
             let report = render_with_diagnostics(
                 &config,
                 renderer::export_progress::terminal_sink(),

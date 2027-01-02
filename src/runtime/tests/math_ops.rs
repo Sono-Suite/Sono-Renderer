@@ -1,3 +1,6 @@
+// Expected values are written out as numbers on purpose.
+#![allow(clippy::approx_constant)]
+
 use super::super::*;
 
 #[cfg(test)]

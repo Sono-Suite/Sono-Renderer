@@ -1,3 +1,6 @@
+// Expected values are written out as numbers on purpose.
+#![allow(clippy::approx_constant)]
+
 use renderer::{runtime::WatchVm, watch::EngineNode};
 
 fn eval_arctan2(y: f64, x: f64) -> f64 {
