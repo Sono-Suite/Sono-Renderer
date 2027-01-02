@@ -215,7 +215,8 @@ fn surplus_operands_run_only_when_constants_show_the_call_does_nothing() {
     assert!(!surplus_ran("Set", &[10000.0, 0.0, 1.0]));
     assert!(surplus_ran("Break", &[0.0, 5.0]));
     assert!(!surplus_ran("Break", &[0.5, 5.0]));
-    assert!(surplus_ran("Play", &[0.0, 0.0]));
+    assert!(surplus_ran("Play", &[5.0, 0.0]));
+    assert!(!surplus_ran("Play", &[0.0, 0.0]));
     assert!(surplus_ran("PlayScheduled", &[5.0, 0.0, 0.0]));
     assert!(!surplus_ran("PlayScheduled", &[0.0, 0.0, 0.0]));
     assert!(!surplus_ran("Abs", &[1.0]));

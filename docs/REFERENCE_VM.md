@@ -212,7 +212,7 @@ contending with another build's target directory, pass
   all of them. RefVm does the same. Variadic operations are unaffected.
 - **Calls that constants show to do nothing:** 1.1.5 then runs every operand, surplus ones
   too: `Break` with a constant count of 0 or less; `Set`, `SetShifted`, `SetPointed` with a
-  constant target the callback cannot write; `Play` with a constant first operand; a sound,
+  constant target the callback cannot write; a sound,
   particle or sprite call with a constant id that is not loaded. A write or `Break` then
   returns its last operand. RefVm does the same.
 - **Constant reads:** a read or compound write whose constant address is not a block, or is

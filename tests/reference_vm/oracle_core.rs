@@ -1458,8 +1458,9 @@ impl<'a> RefVm<'a> {
         };
         let does_nothing = match func.as_str() {
             "Break" => first <= 0.0,
-            "Play" => true,
-            "PlayScheduled" | "PlayLoopedScheduled" => !resource_loaded(&self.effect_clips, first),
+            "Play" | "PlayScheduled" | "PlayLoopedScheduled" => {
+                !resource_loaded(&self.effect_clips, first)
+            }
             "SpawnParticleEffect" => !resource_loaded(&self.particle_effects, first),
             "Set" | "SetShifted" => {
                 !map_block(first).is_some_and(|block| self.write_permitted(block))
