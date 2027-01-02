@@ -83,7 +83,7 @@ mod watch_comparison_tests {
     }
 
     #[test]
-    fn comparisons_reject_arguments_other_than_the_two_documented_operands() {
+    fn comparisons_reject_too_few_operands_and_ignore_surplus_operands() {
         for name in [
             "Equal",
             "NotEqual",
@@ -92,22 +92,39 @@ mod watch_comparison_tests {
             "Less",
             "LessOr",
         ] {
-            for args in [&[0][..], &[0, 1, 2][..]] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 1.0},
+                {"value": 2.0},
+                {"value": 3.0},
+                {"func": name, "args": [0]}
+            ]))
+            .unwrap();
+            let error = WatchVm::new(&nodes).execute(3).unwrap_err();
+            assert!(
+                format!("{error:#}").contains(&format!("{name} requires exactly two arguments")),
+                "{name} must reject one operand"
+            );
+
+            // The surplus DebugLog (node 2) never runs, so the result and the log
+            // match the exact two-operand call.
+            let run = |args: &[usize]| {
                 let nodes: Vec<EngineNode> = serde_json::from_value(json!([
                     {"value": 1.0},
                     {"value": 2.0},
-                    {"value": 3.0},
+                    {"func": "DebugLog", "args": [0]},
                     {"func": name, "args": args}
                 ]))
                 .unwrap();
-                let error = WatchVm::new(&nodes).execute(3).unwrap_err();
-                assert!(
-                    format!("{error:#}")
-                        .contains(&format!("{name} requires exactly two arguments")),
-                    "{name} must reject {} operands",
-                    args.len()
-                );
-            }
+                let mut vm = WatchVm::new(&nodes);
+                let result = vm.execute(3).unwrap();
+                (result, vm.debug_events.len())
+            };
+            assert_eq!(run(&[0, 1, 2]), run(&[0, 1]), "{name} surplus operand");
+            assert_eq!(
+                run(&[0, 1, 2]).1,
+                0,
+                "{name} must not run a surplus operand"
+            );
         }
     }
 
@@ -208,9 +225,9 @@ mod watch_min_max_tests {
     }
 
     #[test]
-    fn min_and_max_reject_arities_other_than_two() {
+    fn min_and_max_reject_too_few_operands_and_ignore_surplus_operands() {
         for name in ["Min", "Max"] {
-            for args in [&[][..], &[0][..], &[0, 1, 2][..]] {
+            for args in [&[][..], &[0][..]] {
                 let nodes: Vec<EngineNode> = serde_json::from_value(json!([
                     {"value": 1.0}, {"value": 2.0}, {"value": 3.0},
                     {"func": name, "args": args}
@@ -224,6 +241,26 @@ mod watch_min_max_tests {
                     args.len()
                 );
             }
+
+            // The surplus DebugLog (node 2) never runs, so the result and the log
+            // match the exact two-operand call.
+            let run = |args: &[usize]| {
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                    {"value": 1.0}, {"value": 2.0},
+                    {"func": "DebugLog", "args": [0]},
+                    {"func": name, "args": args}
+                ]))
+                .unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                let result = vm.execute(3).unwrap();
+                (result, vm.debug_events.len())
+            };
+            assert_eq!(run(&[0, 1, 2]), run(&[0, 1]), "{name} surplus operand");
+            assert_eq!(
+                run(&[0, 1, 2]).1,
+                0,
+                "{name} must not run a surplus operand"
+            );
         }
     }
 
@@ -626,8 +663,8 @@ mod watch_arctan2_tests {
     }
 
     #[test]
-    fn arctan2_rejects_any_arity_other_than_two() {
-        for args in [&[][..], &[0][..], &[0, 1, 2][..]] {
+    fn arctan2_rejects_too_few_arguments_and_ignores_surplus_arguments() {
+        for args in [&[][..], &[0][..]] {
             let nodes: Vec<EngineNode> = serde_json::from_value(json!([
                 {"value": 1.0}, {"value": 2.0}, {"value": 3.0},
                 {"func": "Arctan2", "args": args}
@@ -640,6 +677,22 @@ mod watch_arctan2_tests {
                 args.len()
             );
         }
+
+        // The surplus DebugLog (node 3) never runs, so the result and the log
+        // match the exact two-argument call.
+        let run = |args: &[usize]| {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 1.0}, {"value": 2.0}, {"value": 3.0},
+                {"func": "DebugLog", "args": [2]},
+                {"func": "Arctan2", "args": args}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            let result = vm.execute(4).unwrap();
+            (result, vm.debug_events.len())
+        };
+        assert_eq!(run(&[0, 1, 3]), run(&[0, 1]));
+        assert_eq!(run(&[0, 1, 3]).1, 0);
     }
 }
 
@@ -756,26 +809,39 @@ mod watch_beat_time_conversion_tests {
     }
 
     #[test]
-    fn beat_conversion_functions_reject_missing_or_extra_arguments() {
+    fn beat_conversion_functions_reject_missing_arguments_and_ignore_surplus_arguments() {
         for name in [
             "BeatToTime",
             "BeatToStartingTime",
             "BeatToStartingBeat",
             "BeatToBPM",
         ] {
-            for args in [&[][..], &[0, 1][..]] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 1.0}, {"value": 2.0},
+                {"func": name, "args": []}
+            ]))
+            .unwrap();
+            let error = WatchVm::new(&nodes).execute(2).unwrap_err();
+            assert!(
+                format!("{error:#}").contains(&format!("{name} requires exactly one argument")),
+                "{name} must reject missing arguments"
+            );
+
+            // The surplus DebugLog (node 2) never runs, so the result and the log
+            // match the exact one-argument call.
+            let run = |args: &[usize]| {
                 let nodes: Vec<EngineNode> = serde_json::from_value(json!([
                     {"value": 1.0}, {"value": 2.0},
+                    {"func": "DebugLog", "args": [1]},
                     {"func": name, "args": args}
                 ]))
                 .unwrap();
-                let error = WatchVm::new(&nodes).execute(2).unwrap_err();
-                assert!(
-                    format!("{error:#}").contains(&format!("{name} requires exactly one argument")),
-                    "{name} must reject {} arguments",
-                    args.len()
-                );
-            }
+                let mut vm = WatchVm::new(&nodes);
+                let result = vm.execute(3).unwrap();
+                (result, vm.debug_events.len())
+            };
+            assert_eq!(run(&[0, 2]), run(&[0]), "{name} surplus operand");
+            assert_eq!(run(&[0, 2]).1, 0, "{name} must not run a surplus operand");
         }
     }
 
@@ -945,9 +1011,30 @@ mod watch_time_scale_conversion_tests {
     }
 
     #[test]
-    fn time_scale_conversion_functions_reject_missing_or_extra_arguments_before_effects() {
+    fn time_scale_conversion_functions_reject_missing_arguments_and_ignore_surplus_arguments() {
         for name in FUNCTIONS {
-            for args in [&[][..], &[1, 1][..]] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 2.0}, {"func": "DebugLog", "args": [0]},
+                {"func": name, "args": []}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            vm.context.timescale_map = TIMESCALE_MAP.to_vec();
+            vm.context.time_map = SCALED_TIME_MAP.to_vec();
+
+            let error = vm.execute(2).unwrap_err();
+            assert!(
+                format!("{error:#}").contains(&format!("{name} requires exactly one argument")),
+                "{name} must reject missing arguments"
+            );
+            assert!(
+                vm.debug_events.is_empty(),
+                "{name} must reject missing arguments before evaluating argument nodes"
+            );
+
+            // The surplus operand is the same DebugLog node: it must not run, so the
+            // log holds one entry, as for the exact one-argument call.
+            let run = |args: &[usize]| {
                 let nodes: Vec<EngineNode> = serde_json::from_value(json!([
                     {"value": 2.0}, {"func": "DebugLog", "args": [0]},
                     {"func": name, "args": args}
@@ -956,18 +1043,11 @@ mod watch_time_scale_conversion_tests {
                 let mut vm = WatchVm::new(&nodes);
                 vm.context.timescale_map = TIMESCALE_MAP.to_vec();
                 vm.context.time_map = SCALED_TIME_MAP.to_vec();
-
-                let error = vm.execute(2).unwrap_err();
-                assert!(
-                    format!("{error:#}").contains(&format!("{name} requires exactly one argument")),
-                    "{name} must reject {} arguments",
-                    args.len()
-                );
-                assert!(
-                    vm.debug_events.is_empty(),
-                    "{name} must reject invalid arity before evaluating argument nodes"
-                );
-            }
+                let result = vm.execute(2).unwrap();
+                (result, vm.debug_events.len())
+            };
+            assert_eq!(run(&[1, 1]), run(&[1]), "{name} surplus operand");
+            assert_eq!(run(&[1, 1]).1, 1, "{name} must not run a surplus operand");
         }
     }
 }
@@ -1578,45 +1658,47 @@ mod watch_unary_arity_tests {
     ];
 
     #[test]
-    fn fixed_unary_functions_reject_missing_and_extra_arguments() {
+    fn fixed_unary_functions_reject_missing_and_ignore_surplus_arguments() {
         for name in FIXED_UNARY_FUNCTIONS {
-            for args in [&[][..], &[0, 1][..]] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 1.0},
+                {"value": 2.0},
+                {"func": name, "args": []}
+            ]))
+            .unwrap();
+            let error = WatchVm::new(&nodes).execute(2).unwrap_err();
+            assert!(
+                format!("{error:#}").contains(&format!("{name} requires exactly one argument")),
+                "{name} must reject missing arguments"
+            );
+
+            // The surplus DebugLog (node 1) never runs, so the result and the log
+            // match the exact one-argument call.
+            let run = |args: &[usize]| {
                 let nodes: Vec<EngineNode> = serde_json::from_value(json!([
                     {"value": 1.0},
-                    {"value": 2.0},
+                    {"func": "DebugLog", "args": [0]},
                     {"func": name, "args": args}
                 ]))
                 .unwrap();
-                let error = WatchVm::new(&nodes).execute(2).unwrap_err();
-                assert!(
-                    format!("{error:#}").contains(&format!("{name} requires exactly one argument")),
-                    "{name} must reject {} arguments",
-                    args.len()
-                );
-            }
+                let mut vm = WatchVm::new(&nodes);
+                let result = vm.execute(2).unwrap();
+                (result, vm.debug_events.len())
+            };
+            assert_eq!(run(&[0, 1]), run(&[0]), "{name} surplus operand");
+            assert_eq!(run(&[0, 1]).1, 0, "{name} must not run a surplus operand");
         }
     }
 
     #[test]
-    fn other_unary_dispatches_keep_their_own_arities() {
+    fn other_unary_dispatches_reject_too_few_arguments() {
         for (name, args, expected_error) in [
             ("If", &[][..], "If requires exactly three arguments"),
             ("If", &[0, 1][..], "If requires exactly three arguments"),
-            (
-                "If",
-                &[0, 1, 2, 3][..],
-                "If requires exactly three arguments",
-            ),
             ("Block", &[][..], "Block requires exactly one argument"),
-            ("Block", &[0, 1][..], "Block requires exactly one argument"),
             (
                 "EaseInSine",
                 &[][..],
-                "EaseInSine requires exactly one argument",
-            ),
-            (
-                "EaseInSine",
-                &[0, 1][..],
                 "EaseInSine requires exactly one argument",
             ),
         ] {
@@ -1634,6 +1716,34 @@ mod watch_unary_arity_tests {
                 "{name} with {} arguments should fail with `{expected_error}`",
                 args.len()
             );
+        }
+    }
+
+    #[test]
+    fn other_unary_dispatches_ignore_surplus_arguments() {
+        // Each surplus operand is the DebugLog at node 4, which must never run.
+        // The result and the log match the exact-count call.
+        for (name, exact, surplus) in [
+            ("If", &[0, 1, 2][..], &[0, 1, 2, 4][..]),
+            ("Block", &[0][..], &[0, 4][..]),
+            ("EaseInSine", &[0][..], &[0, 4][..]),
+        ] {
+            let run = |args: &[usize]| {
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                    {"value": 1.0},
+                    {"value": 2.0},
+                    {"value": 3.0},
+                    {"value": 4.0},
+                    {"func": "DebugLog", "args": [3]},
+                    {"func": name, "args": args}
+                ]))
+                .unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                let result = vm.execute(5).unwrap();
+                (result, vm.debug_events.len())
+            };
+            assert_eq!(run(surplus), run(exact), "{name} surplus operand");
+            assert_eq!(run(surplus).1, 0, "{name} must not run a surplus operand");
         }
     }
 
@@ -1827,8 +1937,8 @@ mod watch_clamp_tests {
     }
 
     #[test]
-    fn clamp_rejects_argument_counts_other_than_three() {
-        for args in [&[][..], &[0, 1][..], &[0, 1, 2, 3][..]] {
+    fn clamp_rejects_too_few_arguments_and_ignores_surplus_arguments() {
+        for args in [&[][..], &[0, 1][..]] {
             let nodes: Vec<EngineNode> = serde_json::from_value(json!([
                 {"value": 1.0}, {"func": "DebugLog", "args": [0]},
                 {"value": 2.0}, {"func": "DebugLog", "args": [2]},
@@ -1855,6 +1965,24 @@ mod watch_clamp_tests {
                 args.len()
             );
         }
+
+        // The surplus DebugLog (node 7) never runs, so the result and the log
+        // match the exact three-argument call.
+        let run = |args: &[usize]| {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 1.0}, {"func": "DebugLog", "args": [0]},
+                {"value": 2.0}, {"func": "DebugLog", "args": [2]},
+                {"value": 3.0}, {"func": "DebugLog", "args": [4]},
+                {"value": 4.0}, {"func": "DebugLog", "args": [6]},
+                {"func": "Clamp", "args": args}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            let result = vm.execute(8).unwrap();
+            (result, vm.debug_events.len())
+        };
+        assert_eq!(run(&[1, 3, 5, 7]), run(&[1, 3, 5]));
+        assert_eq!(run(&[1, 3, 5, 7]).1, 3);
     }
 
     #[test]
@@ -2164,9 +2292,9 @@ mod watch_interpolation_function_tests {
     }
 
     #[test]
-    fn lerp_family_rejects_wrong_arity_before_evaluating_operands() {
+    fn lerp_family_rejects_too_few_operands_and_ignores_surplus_operands() {
         for name in ["Lerp", "LerpClamped"] {
-            for count in [2, 4] {
+            let build = |count: usize| -> (Vec<EngineNode>, usize) {
                 let mut node_json = Vec::<Value>::new();
                 let mut args = Vec::new();
                 for operand in 0..count {
@@ -2185,19 +2313,32 @@ mod watch_interpolation_function_tests {
                 node_json.push(json!({"func": name, "args": args}));
                 let nodes: Vec<EngineNode> =
                     serde_json::from_value(Value::Array(node_json)).unwrap();
-                let mut vm = WatchVm::new(&nodes);
-                let error = vm.execute(entry).unwrap_err();
+                (nodes, entry)
+            };
 
-                assert!(
-                    format!("{error:#}")
-                        .contains(&format!("{name} requires exactly 3 arguments, got {count}")),
-                    "{name} should reject {count} operands"
-                );
-                assert!(
-                    vm.debug_events.is_empty(),
-                    "{name} should validate arity before evaluating operands"
-                );
-            }
+            let (nodes, entry) = build(2);
+            let mut vm = WatchVm::new(&nodes);
+            let error = vm.execute(entry).unwrap_err();
+            assert!(
+                format!("{error:#}")
+                    .contains(&format!("{name} requires exactly 3 arguments, got 2")),
+                "{name} should reject 2 operands"
+            );
+            assert!(
+                vm.debug_events.is_empty(),
+                "{name} should validate arity before evaluating operands"
+            );
+
+            // The fourth operand (a logging Execute) never runs: the result and the
+            // three logs match the exact three-operand call.
+            let run = |count: usize| {
+                let (nodes, entry) = build(count);
+                let mut vm = WatchVm::new(&nodes);
+                let result = vm.execute(entry).unwrap();
+                (result, vm.debug_events.len())
+            };
+            assert_eq!(run(4), run(3), "{name} surplus operand");
+            assert_eq!(run(4).1, 3, "{name} must not run a surplus operand");
         }
     }
 }
@@ -2266,9 +2407,9 @@ mod watch_unlerp_function_tests {
     }
 
     #[test]
-    fn unlerp_family_rejects_wrong_arity_before_evaluating_operands() {
+    fn unlerp_family_rejects_too_few_operands_and_ignores_surplus_operands() {
         for name in ["Unlerp", "UnlerpClamped"] {
-            for count in [2, 4] {
+            let build = |count: usize| -> (Vec<EngineNode>, usize) {
                 let mut node_json = Vec::<Value>::new();
                 let mut args = Vec::new();
                 for operand in 0..count {
@@ -2287,19 +2428,32 @@ mod watch_unlerp_function_tests {
                 node_json.push(json!({"func": name, "args": args}));
                 let nodes: Vec<EngineNode> =
                     serde_json::from_value(Value::Array(node_json)).unwrap();
-                let mut vm = WatchVm::new(&nodes);
-                let error = vm.execute(entry).unwrap_err();
+                (nodes, entry)
+            };
 
-                assert!(
-                    format!("{error:#}")
-                        .contains(&format!("{name} requires exactly 3 arguments, got {count}")),
-                    "{name} should reject {count} operands"
-                );
-                assert!(
-                    vm.debug_events.is_empty(),
-                    "{name} must validate arity before evaluating operands"
-                );
-            }
+            let (nodes, entry) = build(2);
+            let mut vm = WatchVm::new(&nodes);
+            let error = vm.execute(entry).unwrap_err();
+            assert!(
+                format!("{error:#}")
+                    .contains(&format!("{name} requires exactly 3 arguments, got 2")),
+                "{name} should reject 2 operands"
+            );
+            assert!(
+                vm.debug_events.is_empty(),
+                "{name} must validate arity before evaluating operands"
+            );
+
+            // The fourth operand (a logging Execute) never runs: the result and the
+            // three logs match the exact three-operand call.
+            let run = |count: usize| {
+                let (nodes, entry) = build(count);
+                let mut vm = WatchVm::new(&nodes);
+                let result = vm.execute(entry).unwrap();
+                (result, vm.debug_events.len())
+            };
+            assert_eq!(run(4), run(3), "{name} surplus operand");
+            assert_eq!(run(4).1, 3, "{name} must not run a surplus operand");
         }
     }
 }
@@ -2375,9 +2529,9 @@ mod watch_remap_function_tests {
     }
 
     #[test]
-    fn remap_family_rejects_wrong_arity_before_evaluating_operands() {
+    fn remap_family_rejects_too_few_operands_and_ignores_surplus_operands() {
         for name in ["Remap", "RemapClamped"] {
-            for count in [4, 6] {
+            let build = |count: usize| -> (Vec<EngineNode>, usize) {
                 let mut node_json = Vec::<Value>::new();
                 let mut args = Vec::new();
                 for operand in 0..count {
@@ -2396,19 +2550,32 @@ mod watch_remap_function_tests {
                 node_json.push(json!({"func": name, "args": args}));
                 let nodes: Vec<EngineNode> =
                     serde_json::from_value(Value::Array(node_json)).unwrap();
-                let mut vm = WatchVm::new(&nodes);
-                let error = vm.execute(entry).unwrap_err();
+                (nodes, entry)
+            };
 
-                assert!(
-                    format!("{error:#}")
-                        .contains(&format!("{name} requires exactly 5 arguments, got {count}")),
-                    "{name} should reject {count} operands"
-                );
-                assert!(
-                    vm.debug_events.is_empty(),
-                    "{name} must validate arity before evaluating operands"
-                );
-            }
+            let (nodes, entry) = build(4);
+            let mut vm = WatchVm::new(&nodes);
+            let error = vm.execute(entry).unwrap_err();
+            assert!(
+                format!("{error:#}")
+                    .contains(&format!("{name} requires exactly 5 arguments, got 4")),
+                "{name} should reject 4 operands"
+            );
+            assert!(
+                vm.debug_events.is_empty(),
+                "{name} must validate arity before evaluating operands"
+            );
+
+            // The sixth operand (a logging Execute) never runs: the result and the
+            // five logs match the exact five-operand call.
+            let run = |count: usize| {
+                let (nodes, entry) = build(count);
+                let mut vm = WatchVm::new(&nodes);
+                let result = vm.execute(entry).unwrap();
+                (result, vm.debug_events.len())
+            };
+            assert_eq!(run(6), run(5), "{name} surplus operand");
+            assert_eq!(run(6).1, 5, "{name} must not run a surplus operand");
         }
     }
 }

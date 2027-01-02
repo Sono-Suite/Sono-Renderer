@@ -82,17 +82,26 @@ fn arctan2_matches_the_oracle_fixture_in_execution_order() {
 }
 
 #[test]
-fn arctan2_rejects_a_non_binary_call() {
+fn arctan2_rejects_too_few_arguments_and_ignores_surplus_arguments() {
     let one_argument: Vec<EngineNode> = serde_json::from_value(serde_json::json!([
         {"value": 1}, {"func": "Arctan2", "args": [0]}
     ]))
     .unwrap();
     assert!(WatchVm::new(&one_argument).execute(1).is_err());
 
-    let three_arguments: Vec<EngineNode> = serde_json::from_value(serde_json::json!([
-        {"value": 1}, {"value": 2}, {"value": 3},
-        {"func": "Arctan2", "args": [0, 1, 2]}
-    ]))
-    .unwrap();
-    assert!(WatchVm::new(&three_arguments).execute(3).is_err());
+    // The surplus DebugLog (node 2) never runs: the result matches the exact
+    // two-argument call and the log stays empty.
+    let run = |args: &[usize]| {
+        let nodes: Vec<EngineNode> = serde_json::from_value(serde_json::json!([
+            {"value": 1}, {"value": 2},
+            {"func": "DebugLog", "args": [0]},
+            {"func": "Arctan2", "args": args}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        let result = vm.execute(3).unwrap();
+        (result, vm.debug_events.len())
+    };
+    assert_eq!(run(&[0, 1, 2]), run(&[0, 1]));
+    assert_eq!(run(&[0, 1, 2]).1, 0);
 }

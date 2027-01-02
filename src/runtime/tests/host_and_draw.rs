@@ -263,15 +263,15 @@ mod watch_particle_host_arity_tests {
     use serde_json::json;
 
     #[test]
-    fn particle_host_functions_reject_wrong_arity_before_operand_effects() {
-        for (name, wrong_arity) in [
+    fn particle_host_functions_reject_too_few_operands_before_operand_effects() {
+        for (name, too_few) in [
             ("SpawnParticleEffect", 10),
             ("MoveParticleEffect", 8),
-            ("DestroyParticleEffect", 2),
+            ("DestroyParticleEffect", 0),
         ] {
             let mut nodes_value = Vec::new();
             let mut args = Vec::new();
-            for index in 0..wrong_arity {
+            for index in 0..too_few {
                 let value_index = nodes_value.len();
                 nodes_value.push(json!({"value": index}));
                 let log_index = nodes_value.len();
@@ -303,6 +303,24 @@ mod watch_particle_host_arity_tests {
                 .instances()
                 .is_empty());
         }
+    }
+
+    #[test]
+    fn destroy_particle_effect_ignores_surplus_operands() {
+        // DestroyParticleEffect takes one operand. The surplus DebugLog past that
+        // count never runs, so the result and the log match the exact-count call.
+        let run = |argument_count: usize| {
+            let mut nodes_value =
+                vec![json!({"value": 0.0}), json!({"func":"DebugLog","args":[0]})];
+            let args = [1, 1][..argument_count].to_vec();
+            nodes_value.push(json!({"func":"DestroyParticleEffect","args":args}));
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!(nodes_value)).unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            let result = vm.execute(2).unwrap();
+            (result, vm.debug_events.len(), vm.particle_events.len())
+        };
+        assert_eq!(run(2), run(1));
+        assert_eq!(run(2).1, 1);
     }
 }
 
@@ -356,22 +374,32 @@ mod watch_debug_function_tests {
     }
 
     #[test]
-    fn debug_functions_reject_argument_counts_outside_the_documented_contract() {
-        // DebugPause takes any operands and never runs them.
-        let cases: [(serde_json::Value, usize); 2] = [
-            (json!([{"func": "DebugLog", "args": []}]), 0),
-            (
-                json!([{"value": 1.0}, {"func": "DebugLog", "args": [0, 0]}]),
-                1,
-            ),
-        ];
+    fn debug_functions_reject_missing_operands_and_run_surplus_operands() {
+        // DebugLog with no operands is an error.
+        let nodes: Vec<EngineNode> =
+            serde_json::from_value(json!([{"func": "DebugLog", "args": []}])).unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        assert!(vm.execute(0).is_err());
+        assert!(vm.debug_events.is_empty());
 
-        for (nodes, entry) in cases {
-            let nodes: Vec<EngineNode> = serde_json::from_value(nodes).unwrap();
-            let mut vm = WatchVm::new(&nodes);
-            assert!(vm.execute(entry).is_err());
-            assert!(vm.debug_events.is_empty());
-        }
+        // DebugLog runs every operand, surplus ones included. It still returns 0 and
+        // logs only its first operand: node 2 logs its first operand (1.0), and its
+        // surplus operand (node 1) logs 1.0 before that.
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0},
+            {"func": "DebugLog", "args": [0]},
+            {"func": "DebugLog", "args": [0, 1]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        assert_eq!(vm.execute(2).unwrap(), 0.0);
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [
+                DebugEvent::Log { value: surplus, .. },
+                DebugEvent::Log { value: first, .. }
+            ] if *surplus == 1.0 && *first == 1.0
+        ));
     }
 }
 
@@ -495,7 +523,7 @@ mod watch_audio_function_tests {
     }
 
     #[test]
-    fn audio_functions_reject_invalid_arities_before_argument_side_effects() {
+    fn audio_functions_reject_too_few_operands_before_argument_side_effects() {
         for (function, expected_count) in [
             ("Play", 2),
             ("PlayLooped", 1),
@@ -504,7 +532,7 @@ mod watch_audio_function_tests {
             ("PlayLoopedScheduled", 2),
             ("StopLoopedScheduled", 2),
         ] {
-            for count in (0..=expected_count + 1).filter(|count| *count != expected_count) {
+            for count in 0..expected_count {
                 let mut raw_nodes = Vec::new();
                 let mut arguments = Vec::new();
                 for argument in 0..count {
@@ -533,6 +561,38 @@ mod watch_audio_function_tests {
                 assert!(vm.scheduled_looped_effects.is_empty());
                 assert!(vm.scheduled_looped_effect_stops.is_empty());
             }
+
+            // Surplus operands are never run: each DebugLog past the count stays
+            // unevaluated, so the result and every effect match the exact-count call.
+            let run = |count: usize| {
+                let mut raw_nodes = Vec::new();
+                let mut arguments = Vec::new();
+                for argument in 0..count {
+                    let value = raw_nodes.len();
+                    raw_nodes.push(json!({"value": argument as f64 + 1.0}));
+                    let log = raw_nodes.len();
+                    raw_nodes.push(json!({"func": "DebugLog", "args": [value]}));
+                    arguments.push(log);
+                }
+                let root = raw_nodes.len();
+                raw_nodes.push(json!({"func": function, "args": arguments}));
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                let result = vm.execute(root).unwrap();
+                (
+                    result,
+                    vm.debug_events.len(),
+                    vm.audio_events.len(),
+                    vm.scheduled_effects.len(),
+                    vm.scheduled_looped_effects.len(),
+                    vm.scheduled_looped_effect_stops.len(),
+                )
+            };
+            assert_eq!(
+                run(expected_count + 1),
+                run(expected_count),
+                "{function} must ignore surplus operands"
+            );
         }
     }
 

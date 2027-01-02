@@ -80,7 +80,7 @@ fn ctx() -> *mut Ctx {
 }
 
 /// The interpreter's limit on evaluations per callback.
-pub const EVALUATION_LIMIT: u32 = super::MAX_EVALUATIONS as u32;
+pub const EVALUATION_LIMIT: u32 = super::MAX_PREPROCESS_EVALUATIONS as u32;
 
 #[cfg(target_arch = "wasm32")]
 /// Address of the context, and byte offset of the `Draw` arguments within it.

@@ -206,7 +206,9 @@ pub fn nodes_with_compiled_form(nodes: &[EngineNode]) -> Vec<bool> {
                 let root = probe.len();
                 probe.push(EngineNode {
                     func: Some(name.to_owned()),
-                    args: (0..root).map(Value::from).collect(),
+                    args: (0..crate::runtime::operand_count(name, root))
+                        .map(Value::from)
+                        .collect(),
                     value: None,
                     extra: Default::default(),
                 });
@@ -405,11 +407,28 @@ fn analyze_outline_candidates(nodes: &[EngineNode], targets: &[(String, usize)])
     candidates
 }
 
+/// Operands past a fixed count never run, so they are not emitted.
+fn without_surplus_operands(nodes: &[EngineNode]) -> std::borrow::Cow<'_, [EngineNode]> {
+    let mut trimmed = std::borrow::Cow::Borrowed(nodes);
+    for (index, node) in nodes.iter().enumerate() {
+        let Some(func) = node.func.as_deref() else {
+            continue;
+        };
+        let count = crate::runtime::operand_count(func, node.args.len());
+        if count < node.args.len() {
+            trimmed.to_mut()[index].args.truncate(count);
+        }
+    }
+    trimmed
+}
+
 pub fn compile_targets(
     nodes: &[EngineNode],
     targets: &[(String, usize)],
     mode: CompileMode,
 ) -> CompiledWasmModule {
+    let trimmed = without_surplus_operands(nodes);
+    let nodes: &[EngineNode] = &trimmed;
     let mut report = CompileReport {
         total_callbacks: targets.len(),
         ..CompileReport::default()

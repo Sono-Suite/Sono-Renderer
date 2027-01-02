@@ -364,26 +364,28 @@ mod approximate_watch_operation_tests {
     }
 
     #[test]
-    fn stack_operations_reject_wrong_arity_before_operand_effects() {
-        let cases: &[(&str, &[usize])] = &[
-            ("StackInit", &[1]),
-            ("StackEnter", &[0, 2]),
-            ("StackLeave", &[1]),
-            ("StackGrow", &[0, 2]),
-            ("StackPush", &[0, 2]),
-            ("StackPop", &[1]),
-            ("StackGet", &[0, 2]),
-            ("StackGetFrame", &[0, 2]),
-            ("StackSet", &[1, 3]),
-            ("StackSetFrame", &[1, 3]),
-            ("StackGetPointer", &[1]),
-            ("StackSetPointer", &[0, 2]),
-            ("StackGetFramePointer", &[1]),
-            ("StackSetFramePointer", &[0, 2]),
+    fn stack_operations_reject_too_few_operands_and_ignore_surplus_operands() {
+        // (operation, fixed operand count)
+        let cases: &[(&str, usize)] = &[
+            ("StackInit", 0),
+            ("StackEnter", 1),
+            ("StackLeave", 0),
+            ("StackGrow", 1),
+            ("StackPush", 1),
+            ("StackPop", 0),
+            ("StackGet", 1),
+            ("StackGetFrame", 1),
+            ("StackSet", 2),
+            ("StackSetFrame", 2),
+            ("StackGetPointer", 0),
+            ("StackSetPointer", 1),
+            ("StackGetFramePointer", 0),
+            ("StackSetFramePointer", 1),
         ];
 
-        for (name, invalid_counts) in cases {
-            for &count in *invalid_counts {
+        for &(name, fixed) in cases {
+            if fixed > 0 {
+                let count = fixed - 1;
                 let mut nodes = Vec::new();
                 let args: Vec<_> = (0..count)
                     .map(|operand| effectful_value(&mut nodes, operand as f64))
@@ -416,11 +418,31 @@ mod approximate_watch_operation_tests {
                     "{name} must not change the frame pointer on invalid arity"
                 );
             }
+
+            // One surplus operand (a logging Execute) never runs: the result, the log
+            // and the stack state match the exact-count call.
+            let run = |count: usize| {
+                let mut nodes = Vec::new();
+                let args: Vec<_> = (0..count)
+                    .map(|operand| effectful_value(&mut nodes, operand as f64))
+                    .collect();
+                let operation = nodes.len();
+                nodes.push(serde_json::from_value(json!({"func": name, "args": args})).unwrap());
+                let mut vm = WatchVm::new(&nodes);
+                let result = vm.execute(operation).map_err(|error| format!("{error:#}"));
+                (
+                    result,
+                    vm.debug_events.len(),
+                    vm.stack_pointer(),
+                    vm.stack_frame_pointer(),
+                )
+            };
+            assert_eq!(run(fixed + 1), run(fixed), "{name} surplus operand");
         }
     }
 
     #[test]
-    fn stack_push_pop_match_documented_values_and_reject_wrong_arity_before_effects() {
+    fn stack_push_pop_match_documented_values_and_reject_too_few_operands_before_effects() {
         let mut nodes = Vec::new();
         let init = call(&mut nodes, "StackInit", &[]);
         let pointer_before = call(&mut nodes, "StackGetPointer", &[]);
@@ -448,7 +470,9 @@ mod approximate_watch_operation_tests {
         );
         assert_eq!(vm.debug_events.len(), 1, "StackPush evaluates value once");
 
-        for (name, count) in [("StackPush", 0), ("StackPush", 2), ("StackPop", 1)] {
+        // Surplus operands of StackPush and StackPop are covered by
+        // stack_operations_reject_too_few_operands_and_ignore_surplus_operands.
+        for (name, count) in [("StackPush", 0)] {
             let mut malformed = Vec::new();
             let mut args = Vec::new();
             for operand in 0..count {
@@ -548,14 +572,8 @@ mod approximate_watch_operation_tests {
             "read/write operands evaluate once"
         );
 
-        for (name, count) in [
-            ("StackInit", 1),
-            ("StackGetPointer", 1),
-            ("StackGet", 0),
-            ("StackGet", 2),
-            ("StackGetFrame", 0),
-            ("StackGetFrame", 2),
-        ] {
+        // Surplus operands are covered by stack_operations_reject_too_few_operands_and_ignore_surplus_operands.
+        for (name, count) in [("StackGet", 0), ("StackGetFrame", 0)] {
             let mut malformed = Vec::new();
             let mut args = Vec::new();
             for operand in 0..count {
@@ -623,7 +641,8 @@ mod approximate_watch_operation_tests {
     }
 
     #[test]
-    fn random_functions_evaluate_bounds_once_in_order_and_reject_wrong_arity_before_evaluation() {
+    fn random_functions_evaluate_bounds_once_in_order_and_reject_too_few_arguments_before_evaluation(
+    ) {
         fn effectful_value(nodes: &mut Vec<EngineNode>, value: f64) -> usize {
             let input = nodes.len();
             nodes.push(serde_json::from_value(json!({"value": value})).unwrap());
@@ -664,7 +683,7 @@ mod approximate_watch_operation_tests {
                 ] if *actual_min == minimum && *actual_max == maximum
             ));
 
-            for count in [0, 1, 3] {
+            for count in [0, 1] {
                 let mut malformed = Vec::new();
                 let mut args = Vec::new();
                 for operand in 0..count {
@@ -686,6 +705,20 @@ mod approximate_watch_operation_tests {
                     "{name} must reject malformed arity before evaluating operands"
                 );
             }
+
+            // A surplus third operand (a logging Execute) never runs: the result and
+            // the two logs match the exact two-operand call.
+            let mut surplus = Vec::new();
+            let min = effectful_value(&mut surplus, minimum);
+            let max = effectful_value(&mut surplus, maximum);
+            let extra = effectful_value(&mut surplus, 0.0);
+            let surplus_operation = surplus.len();
+            surplus.push(
+                serde_json::from_value(json!({"func": name, "args": [min, max, extra]})).unwrap(),
+            );
+            let mut surplus_vm = vm_with_seed(&surplus, 0x1234_5678);
+            assert_eq!(surplus_vm.execute(surplus_operation).unwrap(), result);
+            assert_eq!(surplus_vm.debug_events.len(), 2);
         }
     }
 
@@ -746,7 +779,7 @@ mod approximate_watch_operation_tests {
     }
 
     #[test]
-    fn export_value_evaluates_both_operands_returns_zero_and_validates_arity() {
+    fn export_value_evaluates_both_operands_returns_zero_and_rejects_too_few_arguments() {
         let mut nodes = Vec::new();
         let index = effectful_value(&mut nodes, 3.0);
         let value = effectful_value(&mut nodes, 9.5);
@@ -767,7 +800,7 @@ mod approximate_watch_operation_tests {
             .collect::<Vec<_>>();
         assert_eq!(logged_values, vec![3.0, 9.5]);
 
-        for argument_count in [1, 3] {
+        for argument_count in [1] {
             let mut malformed_nodes = Vec::new();
             let arguments = (0..argument_count)
                 .map(|arg| effectful_value(&mut malformed_nodes, arg as f64))
@@ -781,6 +814,29 @@ mod approximate_watch_operation_tests {
                 .contains("requires exactly two arguments"));
             assert!(malformed_vm.debug_events.is_empty());
         }
+
+        // A surplus third operand never runs: the result and the two logs match
+        // the exact two-operand call.
+        let mut surplus_nodes = Vec::new();
+        let index = effectful_value(&mut surplus_nodes, 3.0);
+        let value = effectful_value(&mut surplus_nodes, 9.5);
+        let extra = effectful_value(&mut surplus_nodes, 2.0);
+        let surplus = surplus_nodes.len();
+        surplus_nodes.push(
+            serde_json::from_value(json!({"func":"ExportValue", "args":[index, value, extra]}))
+                .unwrap(),
+        );
+        let mut surplus_vm = WatchVm::new(&surplus_nodes);
+        assert_eq!(surplus_vm.execute(surplus).unwrap(), 0.0);
+        let surplus_logged = surplus_vm
+            .debug_events
+            .iter()
+            .filter_map(|event| match event {
+                DebugEvent::Log { value, .. } => Some(*value),
+                DebugEvent::Pause { .. } => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(surplus_logged, vec![3.0, 9.5]);
     }
 
     #[test]
@@ -812,7 +868,7 @@ mod approximate_watch_operation_tests {
     }
 
     #[test]
-    fn stream_set_evaluates_each_operand_once_and_rejects_wrong_arity_before_effects() {
+    fn stream_set_evaluates_each_operand_once_and_rejects_too_few_arguments_before_effects() {
         let mut nodes = Vec::new();
         let id = effectful_value(&mut nodes, 7.0);
         let key = effectful_value(&mut nodes, 1.0);
@@ -835,7 +891,7 @@ mod approximate_watch_operation_tests {
         logged_values.sort_by(f64::total_cmp);
         assert_eq!(logged_values, vec![1.0, 7.0, 12.0]);
 
-        for argument_count in [2, 4] {
+        for argument_count in [2] {
             let mut malformed_nodes = Vec::new();
             let arguments = (0..argument_count)
                 .map(|index| effectful_value(&mut malformed_nodes, index as f64))
@@ -849,10 +905,35 @@ mod approximate_watch_operation_tests {
                 .contains("requires exactly three arguments"));
             assert!(malformed_vm.debug_events.is_empty());
         }
+
+        // A surplus fourth operand (a logging Execute) never runs: the result and
+        // the three logs match the exact three-operand call.
+        let mut surplus_nodes = Vec::new();
+        let id = effectful_value(&mut surplus_nodes, 7.0);
+        let key = effectful_value(&mut surplus_nodes, 1.0);
+        let value = effectful_value(&mut surplus_nodes, 12.0);
+        let extra = effectful_value(&mut surplus_nodes, 5.0);
+        let surplus = surplus_nodes.len();
+        surplus_nodes.push(
+            serde_json::from_value(json!({"func":"StreamSet", "args":[id, key, value, extra]}))
+                .unwrap(),
+        );
+        let mut surplus_vm = WatchVm::new(&surplus_nodes);
+        assert_eq!(surplus_vm.execute(surplus).unwrap(), 0.0);
+        let mut surplus_logged = surplus_vm
+            .debug_events
+            .iter()
+            .filter_map(|event| match event {
+                DebugEvent::Log { value, .. } => Some(*value),
+                DebugEvent::Pause { .. } => None,
+            })
+            .collect::<Vec<_>>();
+        surplus_logged.sort_by(f64::total_cmp);
+        assert_eq!(surplus_logged, vec![1.0, 7.0, 12.0]);
     }
 
     #[test]
-    fn stream_queries_match_documented_lookup_cases_and_validate_arity() {
+    fn stream_queries_match_documented_lookup_cases_and_reject_too_few_arguments() {
         let mut nodes = Vec::new();
         let has_exact = call(&mut nodes, "StreamHas", &[7.0, 1.0]);
         let has_missing = call(&mut nodes, "StreamHas", &[7.0, 2.5]);
@@ -910,7 +991,7 @@ mod approximate_watch_operation_tests {
             effectful_nodes
                 .push(serde_json::from_value(json!({"func":name, "args":[id, key]})).unwrap());
             let mut effectful_vm = WatchVm::new(&effectful_nodes);
-            assert!(effectful_vm.execute(operation).is_ok());
+            let exact_result = effectful_vm.execute(operation).unwrap();
             let mut logged_values = effectful_vm
                 .debug_events
                 .iter()
@@ -922,7 +1003,38 @@ mod approximate_watch_operation_tests {
             logged_values.sort_by(f64::total_cmp);
             assert_eq!(logged_values, vec![2.0, 7.0], "{name} operands");
 
-            for argument_count in [1, 3] {
+            // A surplus third operand (a logging Execute) never runs: the result and
+            // the two logs match the exact two-operand call.
+            let mut surplus_nodes = Vec::new();
+            let id = effectful_value(&mut surplus_nodes, 7.0);
+            let key = effectful_value(&mut surplus_nodes, 2.0);
+            let extra = effectful_value(&mut surplus_nodes, 5.0);
+            let surplus = surplus_nodes.len();
+            surplus_nodes.push(
+                serde_json::from_value(json!({"func":name, "args":[id, key, extra]})).unwrap(),
+            );
+            let mut surplus_vm = WatchVm::new(&surplus_nodes);
+            assert_eq!(
+                surplus_vm.execute(surplus).unwrap(),
+                exact_result,
+                "{name} surplus"
+            );
+            let mut surplus_logged = surplus_vm
+                .debug_events
+                .iter()
+                .filter_map(|event| match event {
+                    DebugEvent::Log { value, .. } => Some(*value),
+                    DebugEvent::Pause { .. } => None,
+                })
+                .collect::<Vec<_>>();
+            surplus_logged.sort_by(f64::total_cmp);
+            assert_eq!(
+                surplus_logged,
+                vec![2.0, 7.0],
+                "{name} must not run a surplus operand"
+            );
+
+            for argument_count in [1] {
                 let mut malformed_nodes = Vec::new();
                 let arguments = (0..argument_count)
                     .map(|index| effectful_value(&mut malformed_nodes, index as f64))
@@ -1640,7 +1752,7 @@ mod watch_counter_function_tests {
     }
 
     #[test]
-    fn all_counter_variants_reject_missing_or_extra_operands_before_evaluation() {
+    fn all_counter_variants_reject_too_few_operands_and_ignore_surplus_operands() {
         for (name, required) in [
             ("IncrementPre", 2),
             ("IncrementPost", 2),
@@ -1655,7 +1767,8 @@ mod watch_counter_function_tests {
             ("DecrementPreShifted", 4),
             ("DecrementPostShifted", 4),
         ] {
-            for count in [required - 1, required + 1] {
+            // Builds the call with `count` operands; each operand logs once.
+            let build = |count: usize| -> (Vec<EngineNode>, usize) {
                 let mut node_json = Vec::<Value>::new();
                 let mut args = Vec::new();
                 for operand in 0..count {
@@ -1678,20 +1791,38 @@ mod watch_counter_function_tests {
                 node_json.push(json!({"func": name, "args": args}));
                 let nodes: Vec<EngineNode> =
                     serde_json::from_value(Value::Array(node_json)).unwrap();
-                let mut vm = WatchVm::new(&nodes);
-                let error = vm.execute(entry).unwrap_err();
+                (nodes, entry)
+            };
 
-                assert!(
-                    format!("{error:#}").contains(&format!(
-                        "{name} requires exactly {required} arguments, got {count}"
-                    )),
-                    "{name} with {count} arguments should report its fixed arity"
-                );
-                assert!(
-                    vm.debug_events.is_empty(),
-                    "{name} must reject malformed arity before evaluating operands"
-                );
-            }
+            let count = required - 1;
+            let (nodes, entry) = build(count);
+            let mut vm = WatchVm::new(&nodes);
+            let error = vm.execute(entry).unwrap_err();
+            assert!(
+                format!("{error:#}").contains(&format!(
+                    "{name} requires exactly {required} arguments, got {count}"
+                )),
+                "{name} with {count} arguments should report its fixed arity"
+            );
+            assert!(
+                vm.debug_events.is_empty(),
+                "{name} must reject missing operands before evaluating operands"
+            );
+
+            // The surplus operand never runs: the result and the log match the
+            // exact-count call.
+            let run = |count: usize| {
+                let (nodes, entry) = build(count);
+                let mut vm = WatchVm::new(&nodes);
+                let result = vm.execute(entry).unwrap();
+                (result, vm.debug_events.len())
+            };
+            assert_eq!(run(required + 1), run(required), "{name} surplus operand");
+            assert_eq!(
+                run(required + 1).1,
+                required,
+                "{name} must not run a surplus operand"
+            );
         }
     }
 }
@@ -1774,7 +1905,7 @@ mod watch_copy_tests {
             .collect();
         assert_eq!(logged, [11.0, 22.0, 33.0, 44.0, 55.0]);
 
-        for argument_count in [4, 6] {
+        for argument_count in [4] {
             let mut raw_nodes = Vec::new();
             let mut args = Vec::new();
             for value in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
@@ -1794,6 +1925,45 @@ mod watch_copy_tests {
             assert!(vm.execute(entry).is_err());
             assert!(vm.debug_events.is_empty());
         }
+
+        // A surplus sixth operand (a logging Add) never runs: the result, the copied
+        // memory and the five logs match the exact five-operand call.
+        let mut raw_nodes = Vec::new();
+        let mut args = Vec::new();
+        for (logged_value, argument_value) in [
+            (11.0, 10000.0),
+            (22.0, 0.0),
+            (33.0, 10000.0),
+            (44.0, 2.0),
+            (55.0, 1.0),
+            (66.0, 1.0),
+        ] {
+            let value_node = raw_nodes.len();
+            raw_nodes.push(json!({"value": logged_value}));
+            let log_node = raw_nodes.len();
+            raw_nodes.push(json!({"func": "DebugLog", "args": [value_node]}));
+            let constant_node = raw_nodes.len();
+            raw_nodes.push(json!({"value": argument_value}));
+            let argument_node = raw_nodes.len();
+            raw_nodes.push(json!({"func": "Add", "args": [log_node, constant_node]}));
+            args.push(argument_node);
+        }
+        let copy_node = raw_nodes.len();
+        raw_nodes.push(json!({"func": "Copy", "args": args}));
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, 77.0);
+        assert_eq!(vm.execute(copy_node).unwrap(), 0.0);
+        assert_eq!(vm.memory.get(10000, 2), 77.0);
+        let logged: Vec<f64> = vm
+            .debug_events
+            .iter()
+            .filter_map(|event| match event {
+                DebugEvent::Log { value, .. } => Some(*value),
+                DebugEvent::Pause { .. } => None,
+            })
+            .collect();
+        assert_eq!(logged, [11.0, 22.0, 33.0, 44.0, 55.0]);
     }
 }
 

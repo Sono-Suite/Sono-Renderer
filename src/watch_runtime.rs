@@ -177,7 +177,12 @@ fn watch_graph_uses_extended(nodes: &[crate::watch::EngineNode]) -> bool {
     )
 }
 
-fn callback_evaluation_limit(level_entity_count: usize) -> usize {
+fn callback_evaluation_limit(level_entity_count: usize, stage: LifecycleStage) -> usize {
+    // Setup runs once and may sort or link the whole level, so its work grows
+    // faster than the entity count.
+    if stage == LifecycleStage::Preprocess {
+        return crate::runtime::MAX_PREPROCESS_EVALUATIONS;
+    }
     MIN_CALLBACK_EVALUATIONS
         .max(level_entity_count.saturating_mul(EVALUATIONS_PER_LEVEL_ENTITY))
         .min(MAX_CALLBACK_EVALUATIONS)
@@ -687,11 +692,10 @@ impl<'a> WatchRuntime<'a> {
         self.compatibility_runtime_entity_cap = Some(runtime_entity_cap.max(self.entities.len()));
     }
 
-    fn callback_evaluation_limit(&self) -> usize {
-        self.compatibility_callback_evaluation_cap.map_or_else(
-            || callback_evaluation_limit(self.level_entity_count),
-            |cap| callback_evaluation_limit(self.level_entity_count).min(cap),
-        )
+    fn callback_evaluation_limit(&self, stage: LifecycleStage) -> usize {
+        let limit = callback_evaluation_limit(self.level_entity_count, stage);
+        self.compatibility_callback_evaluation_cap
+            .map_or(limit, |cap| limit.min(cap))
     }
 
     #[allow(dead_code)]
@@ -2468,7 +2472,7 @@ impl<'a> WatchRuntime<'a> {
         if let Some(start) = phase_start {
             self.frame_profile.callback_vm_construction += start.elapsed();
         }
-        vm.set_evaluation_limit(self.callback_evaluation_limit());
+        vm.set_evaluation_limit(self.callback_evaluation_limit(stage));
         if let Some(target) = self
             .diagnostic_target
             .filter(|target| target.entity_id == id && target.stage == stage)
@@ -2654,7 +2658,7 @@ impl<'a> WatchRuntime<'a> {
         if let Some(start) = phase_start {
             self.frame_profile.callback_vm_construction += start.elapsed();
         }
-        vm.set_evaluation_limit(self.callback_evaluation_limit());
+        vm.set_evaluation_limit(self.callback_evaluation_limit(stage));
         let phase_start = self.profiling.then(std::time::Instant::now);
         std::mem::swap(&mut vm.context, &mut self.context);
         let stage_str = stage_name(stage);

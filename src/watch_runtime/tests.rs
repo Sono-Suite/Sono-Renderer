@@ -647,11 +647,26 @@ mod ui_configuration_tests {
 
     #[test]
     fn callback_evaluation_budget_scales_with_level_size_and_has_a_ceiling() {
-        assert_eq!(callback_evaluation_limit(0), MIN_CALLBACK_EVALUATIONS);
-        assert_eq!(callback_evaluation_limit(1_131), MIN_CALLBACK_EVALUATIONS);
-        assert_eq!(callback_evaluation_limit(2_231), 9_138_176);
+        // Setup does not scale with the level: its work grows faster than the
+        // entity count, so it has its own cap.
         assert_eq!(
-            callback_evaluation_limit(usize::MAX),
+            callback_evaluation_limit(0, LifecycleStage::Preprocess),
+            crate::runtime::MAX_PREPROCESS_EVALUATIONS
+        );
+        assert_eq!(
+            callback_evaluation_limit(0, LifecycleStage::UpdateParallel),
+            MIN_CALLBACK_EVALUATIONS
+        );
+        assert_eq!(
+            callback_evaluation_limit(1_131, LifecycleStage::UpdateParallel),
+            MIN_CALLBACK_EVALUATIONS
+        );
+        assert_eq!(
+            callback_evaluation_limit(2_231, LifecycleStage::UpdateParallel),
+            9_138_176
+        );
+        assert_eq!(
+            callback_evaluation_limit(usize::MAX, LifecycleStage::UpdateParallel),
             MAX_CALLBACK_EVALUATIONS
         );
     }

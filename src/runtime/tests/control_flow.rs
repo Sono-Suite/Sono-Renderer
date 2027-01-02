@@ -365,11 +365,11 @@ mod watch_control_flow_tests {
     }
 
     #[test]
-    fn while_rejects_other_arities_before_evaluating_operands() {
-        for count in [0, 3] {
+    fn while_rejects_too_few_operands_and_ignores_surplus_operands() {
+        let build = |values: &[f64]| {
             let mut nodes = Vec::new();
             let mut args = Vec::new();
-            for operand in 0..count {
+            for &operand in values {
                 let value = nodes.len();
                 nodes.push(serde_json::from_value(json!({"value": operand})).unwrap());
                 let log = nodes.len();
@@ -380,17 +380,31 @@ mod watch_control_flow_tests {
             }
             let operation = nodes.len();
             nodes.push(serde_json::from_value(json!({"func": "While", "args": args})).unwrap());
-            let mut vm = WatchVm::new(&nodes);
+            (nodes, operation)
+        };
 
-            assert!(
-                vm.execute(operation).is_err(),
-                "While must reject {count} operands"
-            );
-            assert!(
-                vm.debug_events.is_empty(),
-                "While must validate arity before evaluating operands"
-            );
-        }
+        // Too few operands is still an error, and nothing runs before the check.
+        let (nodes, operation) = build(&[]);
+        let mut vm = WatchVm::new(&nodes);
+        assert!(
+            vm.execute(operation).is_err(),
+            "While must reject 0 operands"
+        );
+        assert!(vm.debug_events.is_empty());
+
+        // The condition (0) ends the loop at once, so the body and the surplus
+        // operand never run: the result and the log match the exact-count call.
+        let (exact_nodes, exact_operation) = build(&[0.0, 5.0]);
+        let mut exact = WatchVm::new(&exact_nodes);
+        let exact_result = exact.execute(exact_operation).unwrap();
+        let (nodes, operation) = build(&[0.0, 5.0, 7.0]);
+        let mut surplus = WatchVm::new(&nodes);
+        assert_eq!(surplus.execute(operation).unwrap(), exact_result);
+        assert_eq!(surplus.debug_events.len(), exact.debug_events.len());
+        assert!(matches!(
+            surplus.debug_events.as_slice(),
+            [DebugEvent::Log { value, .. }] if *value == 0.0
+        ));
     }
 
     #[test]
@@ -468,8 +482,8 @@ mod watch_scheduled_life_tests {
     }
 
     #[test]
-    fn add_life_scheduled_checks_arity_and_preprocess_stage_before_operands() {
-        for args in [vec![], vec![3], vec![3, 3, 3]] {
+    fn add_life_scheduled_rejects_too_few_and_ignores_surplus_operands_in_preprocessing() {
+        for args in [vec![], vec![3]] {
             let nodes: Vec<EngineNode> = serde_json::from_value(json!([
                 {"value":5000.0}, {"value":0.0}, {"value":9.0},
                 {"func":"Set","args":[0,1,2]},
@@ -482,6 +496,25 @@ mod watch_scheduled_life_tests {
             assert_eq!(vm.memory.get(5000, 0), 0.0);
             assert!(vm.scheduled_life_changes.is_empty());
         }
+
+        // A surplus operand never runs: node 3 (the Set) is past the two-operand
+        // count, so the memory stays untouched and the request matches the exact call.
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value":5000.0}, {"value":0.0}, {"value":9.0},
+            {"func":"Set","args":[0,1,2]}, {"value":10.0},
+            {"func":"AddLifeScheduled","args":[4,4]},
+            {"func":"AddLifeScheduled","args":[4,4,3]}
+        ]))
+        .unwrap();
+        let mut exact = WatchVm::new(&nodes);
+        exact.context.lifecycle_stage = Some(0);
+        let exact_result = exact.execute(5).unwrap();
+        let mut surplus = WatchVm::new(&nodes);
+        surplus.context.lifecycle_stage = Some(0);
+        assert_eq!(surplus.execute(6).unwrap(), exact_result);
+        assert_eq!(surplus.memory.get(5000, 0), 0.0);
+        assert_eq!(surplus.scheduled_life_changes, exact.scheduled_life_changes);
+        assert_eq!(surplus.scheduled_life_changes.len(), 1);
 
         let nodes: Vec<EngineNode> = serde_json::from_value(json!([
             {"value":5000.0}, {"value":0.0}, {"value":9.0},
@@ -598,18 +631,41 @@ mod watch_judge_tests {
     }
 
     #[test]
-    fn judgment_functions_reject_missing_or_extra_arguments() {
+    fn judgment_functions_reject_missing_arguments_and_ignore_surplus_arguments() {
+        let values = [0.0, -1.0, 1.0, -2.0, 2.0, -3.0, 3.0, -4.0];
         for (name, expected_count) in [("Judge", 8), ("JudgeSimple", 5)] {
-            for actual_count in [expected_count - 1, expected_count + 1] {
-                let values = vec![0.0; actual_count];
-                let error = format!("{:#}", execute(name, &values).unwrap_err());
-                assert!(
-                    error.contains(&format!(
-                        "{name} requires exactly {expected_count} arguments"
-                    )),
-                    "{error}"
-                );
-            }
+            let error = format!(
+                "{:#}",
+                execute(name, &values[..expected_count - 1]).unwrap_err()
+            );
+            assert!(
+                error.contains(&format!(
+                    "{name} requires exactly {expected_count} arguments"
+                )),
+                "{error}"
+            );
+
+            // A surplus DebugLog operand past the count never runs, so the result
+            // and the log match the exact-count call.
+            let run = |surplus: bool| {
+                let mut nodes = values[..expected_count]
+                    .iter()
+                    .map(|value| json!({"value": value}))
+                    .collect::<Vec<_>>();
+                let mut args = (0..expected_count).collect::<Vec<_>>();
+                if surplus {
+                    nodes.push(json!({"value": 9.0}));
+                    nodes.push(json!({"func": "DebugLog", "args": [expected_count]}));
+                    args.push(expected_count + 1);
+                }
+                nodes.push(json!({"func": name, "args": args}));
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!(nodes)).unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                let result = vm.execute(nodes.len() - 1).unwrap();
+                (result, vm.debug_events.len())
+            };
+            assert_eq!(run(true), run(false), "{name} surplus operand");
+            assert_eq!(run(true).1, 0, "{name} must not run a surplus operand");
         }
     }
 }
@@ -799,8 +855,8 @@ mod watch_block_break_tests {
     }
 
     #[test]
-    fn break_rejects_missing_or_extra_arguments() {
-        for args in [&[][..], &[0][..], &[0, 1, 2][..]] {
+    fn break_rejects_missing_arguments_and_ignores_surplus_arguments() {
+        for args in [&[][..], &[0][..]] {
             let nodes: Vec<EngineNode> = serde_json::from_value(json!([
                 {"value": 1.0}, {"value": 2.0}, {"value": 3.0},
                 {"func": "Break", "args": args}
@@ -813,5 +869,22 @@ mod watch_block_break_tests {
                 args.len()
             );
         }
+
+        // A surplus DebugLog operand past the two-operand count never runs, so the
+        // result and the log match the exact-count call.
+        let run = |args: Vec<usize>| {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 1.0}, {"value": 2.0}, {"value": 3.0},
+                {"func": "Break", "args": args},
+                {"func": "DebugLog", "args": [2]},
+                {"func": "Block", "args": [3]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            let result = vm.execute(5).unwrap();
+            (result, vm.debug_events.len())
+        };
+        assert_eq!(run(vec![0, 1, 4]), run(vec![0, 1]));
+        assert_eq!(run(vec![0, 1, 4]).1, 0);
     }
 }

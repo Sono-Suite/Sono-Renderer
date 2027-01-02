@@ -206,3 +206,134 @@ pub(super) fn is_supported_easing(name: &str) -> bool {
             "Sine" | "Quad" | "Cubic" | "Quart" | "Quint" | "Expo" | "Circ" | "Back" | "Elastic"
         )
 }
+
+/// The operand count of a function that takes a fixed number of them.
+fn fixed_operand_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "StackInit" | "StackLeave" | "StackPop" | "StackGetPointer" | "StackGetFramePointer" => 0,
+        "Abs"
+        | "Arccos"
+        | "Arcsin"
+        | "Arctan"
+        | "BeatToBPM"
+        | "BeatToStartingBeat"
+        | "BeatToStartingScaledTime"
+        | "BeatToStartingTime"
+        | "BeatToTime"
+        | "BeatToTimeScale"
+        | "Block"
+        | "Ceil"
+        | "Cos"
+        | "Cosh"
+        | "Degree"
+        | "DestroyParticleEffect"
+        | "Floor"
+        | "Frac"
+        | "HasEffectClip"
+        | "HasParticleEffect"
+        | "HasSkinSprite"
+        | "Log"
+        | "Negate"
+        | "Not"
+        | "PlayLooped"
+        | "Radian"
+        | "Round"
+        | "Sign"
+        | "Sin"
+        | "Sinh"
+        | "StackEnter"
+        | "StackGet"
+        | "StackGetFrame"
+        | "StackGrow"
+        | "StackPush"
+        | "StackSetFramePointer"
+        | "StackSetPointer"
+        | "StopLooped"
+        | "Tan"
+        | "Tanh"
+        | "TimeToScaledTime"
+        | "TimeToStartingScaledTime"
+        | "TimeToStartingTime"
+        | "TimeToTimeScale"
+        | "Trunc" => 1,
+        name if name.starts_with("Ease") => 1,
+        "AddLifeScheduled"
+        | "Arctan2"
+        | "Break"
+        | "DecrementPost"
+        | "DecrementPre"
+        | "DoWhile"
+        | "Equal"
+        | "ExportValue"
+        | "Get"
+        | "Greater"
+        | "GreaterOr"
+        | "IncrementPost"
+        | "IncrementPre"
+        | "Less"
+        | "LessOr"
+        | "Max"
+        | "Min"
+        | "NotEqual"
+        | "Play"
+        | "PlayLoopedScheduled"
+        | "Random"
+        | "RandomInteger"
+        | "StackSet"
+        | "StackSetFrame"
+        | "StopLoopedScheduled"
+        | "StreamGetNextKey"
+        | "StreamGetPreviousKey"
+        | "StreamGetValue"
+        | "StreamHas"
+        | "While" => 2,
+        "Clamp"
+        | "DecrementPostPointed"
+        | "DecrementPrePointed"
+        | "GetPointed"
+        | "If"
+        | "IncrementPostPointed"
+        | "IncrementPrePointed"
+        | "Lerp"
+        | "LerpClamped"
+        | "PlayScheduled"
+        | "Set"
+        | "SetAdd"
+        | "SetDivide"
+        | "SetMod"
+        | "SetMultiply"
+        | "SetPower"
+        | "SetRem"
+        | "SetSubtract"
+        | "StreamSet"
+        | "Unlerp"
+        | "UnlerpClamped" => 3,
+        "DecrementPostShifted"
+        | "DecrementPreShifted"
+        | "GetShifted"
+        | "IncrementPostShifted"
+        | "IncrementPreShifted"
+        | "SetAddPointed"
+        | "SetDividePointed"
+        | "SetModPointed"
+        | "SetMultiplyPointed"
+        | "SetPointed"
+        | "SetPowerPointed"
+        | "SetRemPointed"
+        | "SetSubtractPointed" => 4,
+        "Copy" | "JudgeSimple" | "Remap" | "RemapClamped" | "SetAddShifted"
+        | "SetDivideShifted" | "SetModShifted" | "SetMultiplyShifted" | "SetPowerShifted"
+        | "SetRemShifted" | "SetShifted" | "SetSubtractShifted" => 5,
+        "Judge" => 8,
+        "MoveParticleEffect" => 9,
+        "SpawnParticleEffect" => 11,
+        _ => return None,
+    })
+}
+
+/// How many of a node's `given` operands the function uses. Sonolus 1.1.5 never
+/// runs the ones past a fixed count (compatibility research). `DebugLog` runs
+/// all of its operands, and variadic functions use every operand.
+pub(crate) fn operand_count(name: &str, given: usize) -> usize {
+    fixed_operand_count(name).map_or(given, |fixed| fixed.min(given))
+}

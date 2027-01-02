@@ -21,6 +21,9 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
 const MAX_EVALUATIONS: usize = 5_000_000;
+/// Host cap for one setup (preprocess) callback. It only guards against a
+/// callback that never ends.
+pub(crate) const MAX_PREPROCESS_EVALUATIONS: usize = 500_000_000;
 const MAX_CALL_DEPTH: usize = 2048;
 const ENGINE_ROM_BLOCK: i64 = 3000;
 const RUNTIME_UPDATE_BLOCK: i64 = 1001;
@@ -136,6 +139,7 @@ pub(crate) use easing::{ease_curve, ease_instruction};
 #[path = "runtime/timing.rs"]
 mod timing;
 pub(crate) use helpers::stream_table_key;
+pub(crate) use op_policy::operand_count;
 pub(crate) use timing::{build_bpm_map, validate_standard_timing_entity_data};
 
 #[cfg(any(target_arch = "wasm32", not(feature = "browser-core")))]
@@ -1522,12 +1526,15 @@ impl<'a> WatchVm<'a> {
     }
 
     fn all_args(&mut self, node_index: usize) -> Result<Vec<f64>> {
-        let count = self
+        let node = self
             .nodes
             .get(node_index)
-            .with_context(|| format!("Watch node index {node_index} is out of bounds"))?
-            .args
-            .len();
+            .with_context(|| format!("Watch node index {node_index} is out of bounds"))?;
+        let given = node.args.len();
+        let count = node
+            .func
+            .as_deref()
+            .map_or(given, |name| operand_count(name, given));
         (0..count)
             .map(|index| self.arg(node_index, index))
             .collect()
@@ -1540,7 +1547,7 @@ impl<'a> WatchVm<'a> {
         if self.collect_accounting {
             *self.function_counts.entry(name.to_owned()).or_default() += 1;
         }
-        let count = self.nodes[index].args.len();
+        let count = operand_count(name, self.nodes[index].args.len());
         let unary = |this: &mut Self| -> Result<f64> { this.arg(index, 0) };
         let fixed_unary = |this: &mut Self| -> Result<f64> {
             if count != 1 {
@@ -1556,10 +1563,14 @@ impl<'a> WatchVm<'a> {
         };
         match name {
             "DebugLog" => {
-                if count != 1 {
-                    bail!("DebugLog requires exactly one value");
+                if count == 0 {
+                    bail!("DebugLog requires a value");
                 }
+                // Unlike other fixed counts, surplus operands of DebugLog run.
                 let value = unary(self)?;
+                for surplus in 1..count {
+                    self.arg(index, surplus)?;
+                }
                 self.debug_events.push(DebugEvent::Log {
                     value,
                     value_text: DebugEvent::display_value(value),
@@ -2196,11 +2207,8 @@ impl<'a> WatchVm<'a> {
             | "DecrementPostPointed" => {
                 let pointed = name.ends_with("Pointed");
                 let required_arguments = if pointed { 3 } else { 2 };
-                let argument_count = self.nodes[index].args.len();
-                if argument_count != required_arguments {
-                    bail!(
-                        "{name} requires exactly {required_arguments} arguments, got {argument_count}"
-                    );
+                if count != required_arguments {
+                    bail!("{name} requires exactly {required_arguments} arguments, got {count}");
                 }
                 let address = if pointed {
                     let args = self.all_args(index)?;
@@ -2230,9 +2238,8 @@ impl<'a> WatchVm<'a> {
             | "IncrementPostShifted"
             | "DecrementPreShifted"
             | "DecrementPostShifted" => {
-                let argument_count = self.nodes[index].args.len();
-                if argument_count != 4 {
-                    bail!("{name} requires exactly 4 arguments, got {argument_count}");
+                if count != 4 {
+                    bail!("{name} requires exactly 4 arguments, got {count}");
                 }
                 let block = self.arg(index, 0)?;
                 let x = self.arg(index, 1)?;
@@ -2533,7 +2540,6 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "DestroyParticleEffect" => {
-                let count = self.nodes[index].args.len();
                 if count != 1 {
                     bail!("DestroyParticleEffect requires 1 argument, got {}", count);
                 }
@@ -2559,7 +2565,6 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "MoveParticleEffect" => {
-                let count = self.nodes[index].args.len();
                 if count != 9 {
                     bail!("MoveParticleEffect requires 9 arguments, got {}", count);
                 }
@@ -2602,7 +2607,6 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "SpawnParticleEffect" => {
-                let count = self.nodes[index].args.len();
                 if count != 11 {
                     bail!("SpawnParticleEffect requires 11 arguments, got {}", count);
                 }
@@ -2861,18 +2865,16 @@ impl<'a> WatchVm<'a> {
                     name,
                     "Clamp" | "Lerp" | "LerpClamped" | "Unlerp" | "UnlerpClamped"
                 ) {
-                    let argument_count = self.nodes[index].args.len();
-                    if argument_count != 3 {
+                    if count != 3 {
                         if name == "Clamp" {
-                            bail!("Clamp requires exactly three arguments, got {argument_count}");
+                            bail!("Clamp requires exactly three arguments, got {count}");
                         }
-                        bail!("{name} requires exactly 3 arguments, got {argument_count}");
+                        bail!("{name} requires exactly 3 arguments, got {count}");
                     }
                 }
                 if matches!(name, "Remap" | "RemapClamped") {
-                    let argument_count = self.nodes[index].args.len();
-                    if argument_count != 5 {
-                        bail!("{name} requires exactly 5 arguments, got {argument_count}");
+                    if count != 5 {
+                        bail!("{name} requires exactly 5 arguments, got {count}");
                     }
                 }
                 let args = self.all_args(index)?;

@@ -3082,8 +3082,8 @@ fn watch_vm_move_particle_effect_requires_documented_argument_count() {
 }
 
 #[test]
-fn watch_vm_spawn_particle_effect_rejects_arity_and_ignores_invalid_identifier() {
-    for values in [vec![1.0; 10], vec![1.0; 12]] {
+fn watch_vm_spawn_particle_effect_rejects_too_few_and_ignores_surplus_and_invalid_identifier() {
+    for values in [vec![1.0; 10]] {
         let mut nodes: Vec<renderer::watch::EngineNode> = values
             .iter()
             .map(|value| serde_json::json!({"value": value}))
@@ -3113,6 +3113,35 @@ fn watch_vm_spawn_particle_effect_rejects_arity_and_ignores_invalid_identifier()
             .instances()
             .is_empty());
     }
+
+    // A surplus operand past the eleven-operand count never runs: the result, the
+    // instance table and the log match the exact-count call. Node 11 is a DebugLog.
+    let run = |args: Vec<usize>| {
+        let mut raw: Vec<serde_json::Value> =
+            (0..11).map(|_| serde_json::json!({"value": 1.0})).collect();
+        raw.push(serde_json::json!({"func":"DebugLog","args":[0]}));
+        raw.push(serde_json::json!({"func":"SpawnParticleEffect","args":args}));
+        let nodes: Vec<renderer::watch::EngineNode> =
+            serde_json::from_value(serde_json::json!(raw)).unwrap();
+        let mut vm = renderer::runtime::WatchVm::new(&nodes);
+        let result = vm.execute(12).unwrap();
+        let no_instances = vm
+            .context
+            .particle_instances
+            .read()
+            .unwrap()
+            .instances()
+            .is_empty();
+        (result, no_instances, vm.debug_events.len())
+    };
+    let exact = run((0..11).collect());
+    assert_eq!(
+        run((0..12).collect()),
+        exact,
+        "SpawnParticleEffect surplus operand"
+    );
+    assert_eq!(exact.2, 0);
+    assert_eq!(run((0..12).collect()).2, 0, "surplus DebugLog must not run");
 
     // Sonolus 1.1.5: an effect id that is not an exact integer names no effect, so the
     // spawn returns 0 without an error and creates no instance.

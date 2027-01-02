@@ -525,7 +525,7 @@ mod easing_tests {
     }
 
     #[test]
-    fn every_easing_rejects_wrong_arity_before_evaluating_arguments() {
+    fn every_easing_rejects_missing_argument_and_ignores_surplus_arguments() {
         for family in FAMILIES {
             for direction in DIRECTIONS {
                 let name = format!("Ease{direction}{family}");
@@ -533,7 +533,7 @@ mod easing_tests {
                     {"value": 1.0},
                     {"func": "DebugLog", "args": [0]},
                     {"value": 0.5},
-                    {"func": name, "args": [1, 2]}
+                    {"func": name, "args": []}
                 ]))
                 .unwrap();
                 let mut vm = WatchVm::new(&nodes);
@@ -544,8 +544,25 @@ mod easing_tests {
                 );
                 assert!(
                     vm.debug_events.is_empty(),
-                    "{name} evaluated an operand before rejecting arity"
+                    "{name} evaluated an operand before rejecting a missing argument"
                 );
+
+                // The surplus DebugLog (node 2) never runs, so the result and the log
+                // match the exact one-argument call.
+                let run = |args: &[usize]| {
+                    let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                        {"value": 0.375},
+                        {"func": "DebugLog", "args": [0]},
+                        {"func": "DebugLog", "args": [0]},
+                        {"func": name, "args": args}
+                    ]))
+                    .unwrap();
+                    let mut vm = WatchVm::new(&nodes);
+                    let result = vm.execute(3).unwrap();
+                    (result, vm.debug_events.len())
+                };
+                assert_eq!(run(&[1, 2]), run(&[1]), "{name} surplus argument");
+                assert_eq!(run(&[1, 2]).1, 1, "{name} must not run a surplus argument");
             }
         }
     }

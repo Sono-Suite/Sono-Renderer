@@ -258,7 +258,10 @@ fn execute_parallel_callback(
     if let Some(start) = phase_start {
         let vm_construction = start.elapsed();
         let context_start = batch.profiling.then(std::time::Instant::now);
-        vm.set_evaluation_limit(callback_evaluation_limit(batch.level_entity_count));
+        vm.set_evaluation_limit(callback_evaluation_limit(
+            batch.level_entity_count,
+            batch.stage,
+        ));
         std::mem::swap(&mut vm.context, worker_context);
         vm.context.entity_id = Some(task.entity_id);
         if let Some(archetype) = vm.context.entity_archetype.as_mut() {
@@ -290,7 +293,10 @@ fn execute_parallel_callback(
             execution: execution_time,
         }
     } else {
-        vm.set_evaluation_limit(callback_evaluation_limit(batch.level_entity_count));
+        vm.set_evaluation_limit(callback_evaluation_limit(
+            batch.level_entity_count,
+            batch.stage,
+        ));
         std::mem::swap(&mut vm.context, worker_context);
         vm.context.entity_id = Some(task.entity_id);
         if let Some(archetype) = vm.context.entity_archetype.as_mut() {

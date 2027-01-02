@@ -1,3 +1,4 @@
+use super::operand_count;
 use crate::watch_memory_address::{to_index, watch_cell};
 use crate::watch_numeric::watch_single;
 
@@ -270,14 +271,15 @@ impl CompiledWatchGraph {
             }
             let start = args.len();
             let mut valid = true;
-            for arg in &node.args {
+            let count = operand_count(func, node.args.len());
+            for arg in &node.args[..count] {
                 let Some(child) = arg.as_u64().and_then(|value| u32::try_from(value).ok()) else {
                     valid = false;
                     break;
                 };
                 args.push(child);
             }
-            if !valid || u32::try_from(node.args.len()).is_err() {
+            if !valid || u32::try_from(count).is_err() {
                 args.truncate(start);
                 nodes.push(CompiledNode {
                     op: WatchOp::Generic,
@@ -288,7 +290,7 @@ impl CompiledWatchGraph {
             }
             nodes.push(CompiledNode {
                 op,
-                args_len: node.args.len() as u32,
+                args_len: count as u32,
                 payload: start as u64,
             });
         }

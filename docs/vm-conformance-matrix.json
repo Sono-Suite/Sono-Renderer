@@ -71,7 +71,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:414",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -953,7 +966,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:639",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -1018,7 +1044,21 @@
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:647",
       "sono_gcc_route": "direct",
-      "sono_gcc_eligible_arities": [2],
+      "sono_gcc_eligible_arities": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
       ],
@@ -1095,7 +1135,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -1161,7 +1214,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:430",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -1306,7 +1370,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -1687,7 +1764,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:836",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -1816,7 +1905,17 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:877",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        4
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -1881,7 +1980,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:835",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -2010,7 +2121,17 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:876",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        4
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -2230,7 +2351,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:624",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -2861,7 +2994,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -3183,7 +3328,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -3261,7 +3419,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -3331,7 +3502,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:727",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -3462,7 +3645,17 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:736",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        4
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -3542,7 +3735,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -3624,7 +3829,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -3915,7 +4132,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:595",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -3981,7 +4209,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:834",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -4110,7 +4350,17 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:875",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        4
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -4175,7 +4425,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:833",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -4304,7 +4566,17 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:874",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        4
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -4611,7 +4883,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:442",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -4677,7 +4960,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:442",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -4760,7 +5054,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -4840,7 +5146,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -4905,7 +5223,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -4972,7 +5303,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:424",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -5039,7 +5382,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:418",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -5365,7 +5720,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:410",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -5443,7 +5811,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:499",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -5523,7 +5904,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -6200,7 +6593,16 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:464",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        5
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -6266,7 +6668,16 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:464",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        5
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -6331,7 +6742,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -6401,7 +6825,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:357",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -6470,7 +6905,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:358",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -6603,7 +7049,16 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:358",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        5
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -6669,7 +7124,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:361",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -6818,7 +7284,16 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:361",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        5
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -6892,7 +7367,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:362",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -7041,7 +7527,16 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:362",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        5
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -7116,7 +7611,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:360",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -7264,7 +7770,16 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:360",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        5
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -7403,7 +7918,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:364",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -7552,7 +8078,16 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:364",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        5
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -7627,7 +8162,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:363",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -7776,7 +8322,16 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:363",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        5
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -7851,7 +8406,16 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:357",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        5
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -7918,7 +8482,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:359",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -8067,7 +8642,16 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:359",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        5
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -8150,7 +8734,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -8230,7 +8827,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -9474,7 +10084,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -9944,7 +10567,20 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        1
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -10011,7 +10647,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:453",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -10078,7 +10725,18 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:453",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        3
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -10143,7 +10801,19 @@
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:604",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
-        2
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
