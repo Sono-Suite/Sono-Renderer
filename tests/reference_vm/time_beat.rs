@@ -7,16 +7,26 @@
 //!   differences are taken in binary32. Scaled time starts at the first change's time.
 //! - Results are binary32.
 //!
-//! Not established: a host-side factor applied to every BPM (1 assumed), and the
-//! ordering of unsorted or duplicate host changes (sorted input assumed).
+//! - Both change lists are ordered by beat before use; of two changes on one beat the one
+//!   given later takes effect.
+//!
+//! Not established: a host-side factor applied to every BPM (1 assumed), and the order of
+//! changes sharing a beat in long lists (only short ones were checked).
 
 use super::*;
+
+/// Changes ordered by beat; equal beats keep the order given.
+fn by_beat(changes: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut sorted = changes.to_vec();
+    sorted.sort_by(|a, b| (a.0 as f32).total_cmp(&(b.0 as f32)));
+    sorted
+}
 
 /// (start beat, BPM, start time) of the change active at `beat`, or zeros.
 fn bpm_change_at(changes: &[(f64, f64)], beat: f64) -> (f64, f64, f64) {
     let mut found = (0.0, 0.0, 0.0);
     let mut previous: Option<(f64, f64, f64)> = None;
-    for &(start, bpm) in changes {
+    for (start, bpm) in by_beat(changes) {
         let (start, bpm) = (f32_boundary(start), f32_boundary(bpm));
         let time = previous.map_or(0.0, |(b, per_minute, t)| {
             t + f32_boundary(start - b) * (60.0 / per_minute)
@@ -39,7 +49,7 @@ fn time_at_beat(changes: &[(f64, f64)], beat: f64) -> f64 {
 fn scale_change_at(bpm: &[(f64, f64)], scales: &[(f64, f64)], time: f64) -> (f64, f64, f64) {
     let mut found = (0.0, 1.0, 0.0);
     let mut previous: Option<(f64, f64, f64)> = None;
-    for &(beat, scale) in scales {
+    for (beat, scale) in by_beat(scales) {
         let start = time_at_beat(bpm, f32_boundary(beat));
         let scaled = previous.map_or(start, |(t, s, st)| st + s * (start - t));
         previous = Some((start, f32_boundary(scale), scaled));
@@ -134,6 +144,27 @@ mod tests {
         assert_close(ref_unary("BeatToTime", 5.5).unwrap(), 3.5, "beat 5.5");
         // Segment 3 (240 BPM, 0.25 s/beat).
         assert_close(ref_unary("BeatToTime", 10.0).unwrap(), 6.5, "beat 10");
+    }
+
+    #[test]
+    fn unsorted_changes_are_ordered_by_beat() {
+        // Values returned by the application for these lists.
+        let value = |func: &str, x: f64| {
+            let mut g = Graph::new();
+            let a = g.val(x);
+            let entry = g.call(func, &[a]);
+            let mut vm = RefVm::new(&g.nodes);
+            vm.bpm_changes = vec![(0.0, 120.0), (8.0, 60.0), (4.0, 240.0), (4.0, 30.0)];
+            vm.timescale_changes = vec![(0.0, 1.0), (8.0, 2.0), (4.0, 3.0)];
+            vm.execute(entry).unwrap()
+        };
+        assert_eq!(value("BeatToBPM", 5.0), 30.0);
+        assert_eq!(value("BeatToBPM", 10.0), 60.0);
+        assert_eq!(value("BeatToTime", 8.0), 10.0);
+        assert_eq!(value("BeatToStartingTime", 20.0), 10.0);
+        assert_eq!(value("TimeToTimeScale", 3.0), 3.0);
+        assert_eq!(value("TimeToScaledTime", 10.0), 26.0);
+        assert_eq!(value("TimeToStartingScaledTime", 5.0), 2.0);
     }
 
     #[test]
