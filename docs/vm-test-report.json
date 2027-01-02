@@ -21,9 +21,9 @@
     "wasm_jit_findings_cases_total": 20,
     "wasm_jit_findings_known_divergences": 0,
     "operations_with_wasm_jit_findings_case": 19,
-    "operations_with_known_discrepancy": 18,
+    "operations_with_known_discrepancy": 0,
     "vm_test_09_mode_tests": 9,
-    "registry_entries": 18
+    "registry_entries": 0
   },
   "operations": [
     {
@@ -305,20 +305,18 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "direct",
-        "sono_gcc": "fallback",
+        "sono_gcc": "direct",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "block_break1",
           "block_break2"
         ],
         "wasm_jit_findings_cases": [
-          "B6-BR break_leaves_a_loop_before_the_enclosing_block"
+          "B6-BR break_leaves_the_enclosing_block_not_the_loop"
         ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [
-        "sono_gcc absent"
-      ],
+      "coverage_gaps": [],
       "evidence_assumptions": [
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ]
@@ -374,7 +372,7 @@
       "backends": {
         "interpreter": "direct",
         "compiled_graph": "generic-fallback",
-        "sono_gcc": "direct",
+        "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": [
@@ -382,7 +380,9 @@
         ]
       },
       "known_discrepancies": [],
-      "coverage_gaps": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
       "evidence_assumptions": [
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ]
@@ -638,9 +638,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-id"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -1689,9 +1687,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-id"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -1713,9 +1709,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: instance-id-origin"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -1738,9 +1732,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: instance-id-origin"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -1763,9 +1755,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-id"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -1928,7 +1918,7 @@
           "slab_rw"
         ],
         "wasm_jit_findings_cases": [
-          "B4-DV5 set_add_reads_old_value_before_value_operand"
+          "B4-DV5 set_add_reads_old_value_after_value_operand"
         ]
       },
       "known_discrepancies": [],
@@ -1950,7 +1940,7 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": [
-          "B4-DV5 set_add_reads_old_value_before_value_operand"
+          "B4-DV5 set_add_reads_old_value_after_value_operand"
         ]
       },
       "known_discrepancies": [],
@@ -2508,9 +2498,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-id"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -2555,9 +2543,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-id"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -2579,9 +2565,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-id"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -2862,9 +2846,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: no-configured-map"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -2888,9 +2870,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: no-configured-map"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -3025,7 +3005,7 @@
           "while_false"
         ],
         "wasm_jit_findings_cases": [
-          "B6-BR break_leaves_a_loop_before_the_enclosing_block"
+          "B6-BR break_leaves_the_enclosing_block_not_the_loop"
         ]
       },
       "known_discrepancies": [],
@@ -3115,9 +3095,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-offset"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent",
         "WASM JIT absent"
@@ -3163,9 +3141,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-offset"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent",
         "WASM JIT absent"
@@ -3234,9 +3210,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-offset"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent",
         "WASM JIT absent"
@@ -3259,9 +3233,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-offset"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent",
         "WASM JIT absent"
@@ -3284,9 +3256,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-offset"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent",
         "WASM JIT absent"
@@ -3309,9 +3279,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-offset"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent",
         "WASM JIT absent"
@@ -3357,9 +3325,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-offset"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent",
         "WASM JIT absent"
@@ -3405,9 +3371,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: non-integer-offset"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent",
         "WASM JIT absent"
@@ -4277,116 +4241,7 @@
       "evidence_assumptions": []
     }
   ],
-  "registry": [
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "TimeToScaledTime",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "no-configured-map"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "TimeToStartingScaledTime",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "no-configured-map"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "DestroyParticleEffect",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-id"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "Play",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-id"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "PlayScheduled",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-id"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "Spawn",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-id"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "StopLooped",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-id"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "StopLoopedScheduled",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-id"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "StackEnter",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-offset"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "StackGrow",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-offset"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "StackGet",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-offset"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "StackSet",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-offset"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "StackGetFrame",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-offset"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "StackSetFrame",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-offset"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "StackSetPointer",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-offset"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "StackSetFramePointer",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "non-integer-offset"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "PlayLooped",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "instance-id-origin"
-    },
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "PlayLoopedScheduled",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "instance-id-origin"
-    }
-  ],
+  "registry": [],
   "testing_vm_mode_contracts": {
     "modes": [
       "Strict",
