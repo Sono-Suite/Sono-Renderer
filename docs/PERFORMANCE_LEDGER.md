@@ -270,22 +270,23 @@ count generic fallbacks in a throwaway instrumented build, then decide.
 
 ## Watch evaluation alignment with Sonolus 1.1.5 (2027-01-01)
 
-Baseline `de6aec07`, current port branch, release builds with cargo 1.99.0,
-`render-video` 60 s at 640x360, `--no-mv --profile --profile-frames`, 5 alternating
-runs per build and mode. Per-frame Watch ms, median of runs, first frame excluded:
+Baseline `de6aec07` against the port including the math routines and resource
+changes, release builds with cargo 1.99.0, `render-video` 60 s at 640x360,
+`--no-mv --profile --profile-frames`, 5 alternating runs per build and mode.
+Per-frame Watch ms, median of runs, first frame excluded, mean / slowest 1%:
 
-| Chart | Interpreter before / after | Sono-GCC before / after |
-| --- | --- | --- |
-| DisplayHolic (10 runs) | 4.02 / 3.79 | 3.47 / 3.40 |
-| bike | 9.92 / 9.50 | 5.73 / 5.58 |
-| exorcist | 4.27 / 4.12 | 2.77 / 2.63 |
-| Signal | 2.05 / 1.96 | 1.52 / 1.58 |
-| DisplayHolic Dense x10 | 31.08 / 30.20 | 25.43 / 25.38 |
-| Horizon dreamer | 0.30 / 0.29 | 0.26 / 0.26 |
+| Chart | Interpreter before | Interpreter after | Sono-GCC before | Sono-GCC after |
+| --- | --- | --- | --- | --- |
+| DisplayHolic | 4.14 / 7.24 | 3.96 / 6.76 | 3.49 / 6.66 | 3.35 / 6.09 |
+| bike (10 runs) | 8.94 / 27.45 | 8.61 / 26.45 | 4.91 / 13.99 | 4.80 / 13.79 |
+| exorcist | 3.75 / 7.30 | 3.59 / 7.44 | 2.34 / 4.59 | 2.40 / 4.51 |
+| Signal | 1.79 / 3.01 | 1.64 / 2.73 | 1.28 / 2.15 | 1.31 / 2.18 |
+| DisplayHolic Dense x10 | 28.22 / 53.08 | 28.05 / 55.08 | 22.68 / 46.16 | 22.33 / 45.48 |
+| Horizon dreamer | 0.27 / 0.47 | 0.27 / 0.46 | 0.23 / 0.44 | 0.22 / 0.39 |
 
 Compile times are unchanged. Verdict: pass, no reproducible slowdown. The first
-DisplayHolic pass of 5 runs showed Sono-GCC +5% (3.57 / 3.76), not reproduced in
-10 runs. Interpreter and Sono-GCC frames are identical to each other. Frames differ
-from the baseline on 5 of 6 charts: lossless renders show 27 to 126 of 720 frames
-differing, worst frame 72.6 dB PSNR (a few pixels), as expected from the corrected
-binary32 arithmetic. Not covered: the browser build and GPU paths.
+bike pass of 5 runs showed Sono-GCC slowest 1% at 15.13 / 16.29 ms, not reproduced
+in 10 runs. Interpreter and Sono-GCC frames are identical to each other. Frames
+differ from the baseline on all six charts: lossless renders show 48 to 559 of 720
+frames differing, worst frame 59.75 dB PSNR (a few pixels), as expected from the
+corrected binary32 results. Not covered: the browser build and GPU paths.
