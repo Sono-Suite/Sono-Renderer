@@ -22,6 +22,14 @@ report it and stop.
 **Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
 v1.7.0, v1.8.0, then maintenance (v1.4.0 split in two, owner, 2026-12-29). Maintenance starts after v1.8.0. VM work is in v1.3.0. None starts without a new owner instruction.
 
+## v1.3.9 prepared, not tagged (2027-01-01)
+
+On `dev`: the Sonolus 1.1.5 corrections to the Testing VM and production, and
+the first tiered compilation work ([TIERED_COMPILATION.md](TIERED_COMPILATION.md)).
+Remaining: confirmation that no further corrections are coming, before-and-after
+timing on an idle PC, Windows and Linux certification, then publication. CI does
+not run every test or `clippy`; `release.yml` does, so run both before tagging.
+
 ## v1.3.8 published and verified (2027-01-01)
 
 Tag `v1.3.8` at `76d774c3` (release run 53130331789, every job succeeded):
