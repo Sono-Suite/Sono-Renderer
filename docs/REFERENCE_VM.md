@@ -209,9 +209,16 @@ contending with another build's target directory, pass
   covers Watch; other Sonolus modes are outside this project's scope.
 - **Surplus operands:** on an operation with a fixed operand count, 1.1.5 does not run
   surplus operands and they do not change the result. `DebugLog` is the exception and runs
-  all of them. RefVm does the same. Variadic operations are unaffected. 1.1.5 can run surplus
-  operands where some operands are constants (`Break`, writes, `Play`, sound and particle
-  calls); RefVm does not model that.
+  all of them. RefVm does the same. Variadic operations are unaffected.
+- **Calls that constants show to do nothing:** 1.1.5 then runs every operand, surplus ones
+  too: `Break` with a constant count of 0 or less; `Set`, `SetShifted`, `SetPointed` with a
+  constant target the callback cannot write; `Play` with a constant first operand; a sound,
+  particle or sprite call with a constant id that is not loaded. A write or `Break` then
+  returns its last operand. RefVm does the same.
+- **Constant reads:** a read or compound write whose constant address is not a block, or is
+  the engine ROM, is a constant, so a zero computed from it is positive.
+- **Switch shapes:** an unpaired operand is ignored and not run; `SwitchWithDefault` takes its
+  last operand as the default.
 - **Not established:** results with too few operands (RefVm rejects them),
   the `Random` state source, `Copy` source slots outside a block (1.1.5 returns leftover
   memory there, which no reference can reproduce; RefVm reads 0),

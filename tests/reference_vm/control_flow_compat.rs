@@ -191,3 +191,66 @@ fn debug_calls_need_debug_mode() {
     assert_eq!(vm.execute(entry), Ok(0.0));
     assert!(vm.effects.is_empty());
 }
+
+/// Runs `name` on constant operands plus a surplus operand that writes a mark, and reports
+/// whether the mark was written.
+fn surplus_ran(name: &str, operands: &[f64]) -> bool {
+    let mut g = Graph::new();
+    let mut args: Vec<usize> = operands.iter().map(|&value| g.val(value)).collect();
+    let block = g.val(10000.0);
+    let slot = g.val(500.0);
+    let one = g.val(1.0);
+    args.push(g.call("Set", &[block, slot, one]));
+    let entry = g.call(name, &args);
+    let mut vm = RefVm::new(&g.nodes);
+    vm.effect_clips.insert(0);
+    vm.execute(entry).expect(name);
+    vm.memory.get(&(10000, 500)) == Some(&1.0)
+}
+
+#[test]
+fn surplus_operands_run_only_when_constants_show_the_call_does_nothing() {
+    assert!(surplus_ran("Set", &[3000.0, 0.0, 1.0]));
+    assert!(surplus_ran("Set", &[12345.0, 0.0, 1.0]));
+    assert!(!surplus_ran("Set", &[10000.0, 0.0, 1.0]));
+    assert!(surplus_ran("Break", &[0.0, 5.0]));
+    assert!(!surplus_ran("Break", &[0.5, 5.0]));
+    assert!(surplus_ran("Play", &[0.0, 0.0]));
+    assert!(surplus_ran("PlayScheduled", &[5.0, 0.0, 0.0]));
+    assert!(!surplus_ran("PlayScheduled", &[0.0, 0.0, 0.0]));
+    assert!(!surplus_ran("Abs", &[1.0]));
+}
+
+#[test]
+fn switches_ignore_an_unpaired_operand() {
+    let run = |name: &str, values: &[f64]| {
+        let mut g = Graph::new();
+        let args: Vec<usize> = values.iter().map(|&value| g.val(value)).collect();
+        let entry = g.call(name, &args);
+        RefVm::new(&g.nodes).execute(entry).expect(name)
+    };
+    assert_eq!(run("Switch", &[3.0, 1.0, 11.0, 3.0]), 0.0);
+    assert_eq!(run("SwitchWithDefault", &[2.0, 1.0, 11.0, 2.0, 13.0]), 13.0);
+    assert_eq!(run("SwitchWithDefault", &[9.0, 1.0, 11.0]), 11.0);
+}
+
+#[test]
+fn constant_reads_of_non_blocks_and_rom_are_constants() {
+    for (block, negative) in [(12345.0, false), (3000.0, false), (10000.0, true)] {
+        let mut g = Graph::new();
+        let block_node = g.val(block);
+        let slot = g.val(900.0);
+        let read = g.call("Get", &[block_node, slot]);
+        let entry = g.call("Negate", &[read]);
+        let value = RefVm::new(&g.nodes).execute(entry).unwrap();
+        assert_eq!(value.is_sign_negative(), negative, "block {block}");
+    }
+}
+
+#[test]
+fn a_write_that_does_nothing_returns_its_last_operand() {
+    let mut g = Graph::new();
+    let args: Vec<usize> = [3000.0, 0.0, 7.0, 9.0].iter().map(|&v| g.val(v)).collect();
+    let entry = g.call("Set", &args);
+    assert_eq!(RefVm::new(&g.nodes).execute(entry).unwrap(), 9.0);
+}

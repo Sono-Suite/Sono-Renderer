@@ -925,8 +925,9 @@ impl<'a> RefVm<'a> {
                 }
             }
             "Switch" => {
-                if count == 0 || count % 2 == 0 {
-                    return Err("Switch requires discriminant and test/branch pairs".to_owned());
+                // 1.1.5 ignores an unpaired last operand.
+                if count == 0 {
+                    return Err("Switch requires a discriminant".to_owned());
                 }
                 let disc = self.eval_arg(index, 0)?;
                 let mut matched = None;
@@ -939,10 +940,10 @@ impl<'a> RefVm<'a> {
                 matched.unwrap_or(0.0)
             }
             "SwitchWithDefault" => {
-                if count < 2 || count % 2 != 0 {
-                    return Err(
-                        "SwitchWithDefault requires discriminant, pairs, and default".to_owned(),
-                    );
+                // 1.1.5 takes the last operand as the default; an unpaired one before it
+                // is ignored.
+                if count < 2 {
+                    return Err("SwitchWithDefault requires discriminant and default".to_owned());
                 }
                 let disc = self.eval_arg(index, 0)?;
                 let pair_count = (count - 2) / 2;
@@ -1355,8 +1356,8 @@ impl<'a> RefVm<'a> {
             other => return Err(format!("RefVm unsupported opcode: {other}")),
         };
 
-        let result = f32_boundary(raw_result);
-        // 1.1.5 treats a pure function of constants as a constant.
+        let result = f32_boundary(self.run_surplus(index)?.unwrap_or(raw_result));
+        // 1.1.5 precomputes a pure function of constants, and the result is a constant.
         if result == 0.0 && result.is_sign_negative() && self.is_constant(index, 0) {
             return Ok(0.0);
         }
@@ -1371,15 +1372,111 @@ impl<'a> RefVm<'a> {
         if node.value.is_some() {
             return true;
         }
-        let pure = node.func.as_deref().is_some_and(is_pure);
-        pure && depth < self.max_depth
+        let func = node.func.as_deref().unwrap_or_default();
+        if depth >= self.max_depth {
+            return false;
+        }
+        let constant = |count: usize| {
+            node.args.iter().take(count).all(|arg| {
+                arg.as_u64()
+                    .is_some_and(|arg| self.is_constant(arg as usize, depth + 1))
+            })
+        };
+        if is_pure(func) {
+            return constant(compiled_operands(func));
+        }
+        // 1.1.5 also folds a read or compound write whose constant address is not a block,
+        // or is the engine ROM.
+        let operands = match func {
+            "Get" => 2,
+            "GetPointed" => 3,
+            "GetShifted" => 4,
+            _ => match func.strip_prefix("Set") {
+                Some(rest) if !matches!(rest, "" | "Shifted" | "Pointed") => {
+                    if rest.ends_with("Shifted") {
+                        5
+                    } else if rest.ends_with("Pointed") {
+                        4
+                    } else {
+                        3
+                    }
+                }
+                _ => return false,
+            },
+        };
+        constant(operands)
             && node
                 .args
-                .iter()
-                .take(compiled_operands(node.func.as_deref().unwrap_or_default()))
-                .all(|arg| {
-                    arg.as_u64()
-                        .is_some_and(|arg| self.is_constant(arg as usize, depth + 1))
-                })
+                .first()
+                .and_then(|arg| arg.as_u64())
+                .and_then(|arg| self.constant_leaf(arg as usize))
+                .is_some_and(|block| matches!(map_block(block), None | Some(3000)))
+    }
+
+    /// The value of a literal node.
+    fn constant_leaf(&self, index: usize) -> Option<f64> {
+        let value = self.nodes.get(index)?.value.as_ref()?.as_f64()?;
+        Some(f32_boundary(value))
+    }
+
+    /// The value of an operand that is a constant, which has no side effects to evaluate.
+    fn constant_operand(&mut self, index: usize, operand: usize) -> Result<Option<f64>, String> {
+        let constant = self.nodes[index]
+            .args
+            .get(operand)
+            .and_then(|arg| arg.as_u64())
+            .is_some_and(|arg| self.is_constant(arg as usize, 0));
+        if constant {
+            Ok(Some(self.eval_arg(index, operand)?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// When constants show that a call does nothing, 1.1.5 replaces it with its operands in
+    /// order, so surplus operands run too. A write or `Break` replaced that way returns its
+    /// last operand, which is the returned value here.
+    fn run_surplus(&mut self, index: usize) -> Result<Option<f64>, String> {
+        let func = self.nodes[index].func.clone().unwrap_or_default();
+        let count = self.nodes[index].args.len();
+        let compiled = match func.as_str() {
+            "Break" | "Play" | "PlayLoopedScheduled" => 2,
+            "Set" | "PlayScheduled" => 3,
+            "SetPointed" => 4,
+            "SetShifted" => 5,
+            "SpawnParticleEffect" => 11,
+            "Draw" => 14,
+            "DrawCurvedB" | "DrawCurvedT" | "DrawCurvedL" | "DrawCurvedR" => 17,
+            "DrawCurvedBT" | "DrawCurvedLR" => 19,
+            _ => return Ok(None),
+        };
+        if count <= compiled {
+            return Ok(None);
+        }
+        let Some(first) = self.constant_operand(index, 0)? else {
+            return Ok(None);
+        };
+        let does_nothing = match func.as_str() {
+            "Break" => first <= 0.0,
+            "Play" => true,
+            "PlayScheduled" | "PlayLoopedScheduled" => !resource_loaded(&self.effect_clips, first),
+            "SpawnParticleEffect" => !resource_loaded(&self.particle_effects, first),
+            "Set" | "SetShifted" => {
+                !map_block(first).is_some_and(|block| self.write_permitted(block))
+            }
+            "SetPointed" => {
+                map_block(first).is_none() && self.constant_operand(index, 1)?.is_some()
+            }
+            _ => !resource_loaded(&self.skin_sprites, first),
+        };
+        if !does_nothing {
+            return Ok(None);
+        }
+        let mut last = 0.0;
+        for operand in compiled..count {
+            last = self.eval_arg(index, operand)?;
+        }
+        let returns_last = matches!(func.as_str(), "Break" | "Set" | "SetShifted" | "SetPointed");
+        Ok(returns_last.then_some(last))
     }
 }
