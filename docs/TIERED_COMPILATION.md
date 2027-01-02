@@ -25,7 +25,13 @@ compares against that newer source instead.
 - Step 4: the browser already compiled on a worker while the interpreter
   rendered. A trap now replaces the renderer with the setting off. Browser
   compile and frame times have not been measured.
-- Steps 3, 5 and 6: not started.
+- Step 3: measured and not built. For the Next SEKAI engine the 13
+  per-frame update callbacks hold 62% of the compiled operations and compile in
+  about 3.8 s against 6.9 s for all 48 (busy PC, three runs each). Compiling
+  them first would not repay compiling twice, since rendering already proceeds
+  meanwhile.
+- Step 5: not attempted.
+- Step 6: not done.
 
 ## Initial measurements
 
