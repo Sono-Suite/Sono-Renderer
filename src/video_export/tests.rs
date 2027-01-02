@@ -669,9 +669,10 @@ fn single_watch_export_audio_pipeline_offsets_and_failure_cleanup() {
     .unwrap();
     let mut ui = crate::render_ui::RendererUiConfig::default();
     ui.intentionally_empty = true;
-    // All calls are valid signatures. Immediate Play runs in initialize,
-    // per-frame Play exercises post-preprocess events, and scheduled events
-    // straddle nonzero export starts and the output end.
+    // All calls are valid signatures. Sonolus 1.1.5 Watch ignores the immediate
+    // Play in initialize and updateSequential; the scheduled effect beside it
+    // exercises post-preprocess events, and the preprocess ones straddle
+    // nonzero export starts and the output end.
     for (backend, pipeline, start, offset, sfx, whole, validate) in [
         (
             crate::render::RenderBackend::Cpu,
@@ -741,12 +742,13 @@ fn single_watch_export_audio_pipeline_offsets_and_failure_cleanup() {
         for percent in [100.0, 40.0, 0.0] {
             let watch: crate::watch::WatchData = serde_json::from_value(serde_json::json!({
             "archetypes":[{"name":"Note","hasInput":true,"spawnTime":{"index":0},"despawnTime":{"index":1},"preprocess":{"index":7},
-                "initialize": if whole { serde_json::Value::Null } else { serde_json::json!({"index":8}) },
-                "updateSequential": if whole { serde_json::Value::Null } else { serde_json::json!({"index":8}) }}],
+                "initialize": if whole { serde_json::Value::Null } else { serde_json::json!({"index":10}) },
+                "updateSequential": if whole { serde_json::Value::Null } else { serde_json::json!({"index":10}) }}],
             "skin":{"sprites":[]}, "effect":{"clips":[{"id":binding.0,"name":binding.1}]},
             "nodes":[{"value":0},{"value":0.8},{"value":binding.0},{"value":0.15},{"value":1.45},
                 {"func":"PlayScheduled","args":[2,3,0]}, {"func":"PlayScheduled","args":[2,4,0]},
-                {"func":"Execute","args":[5,6]}, {"func":"Play","args":[2,0]}]
+                {"func":"Execute","args":[5,6]}, {"func":"Play","args":[2,0]},
+                {"func":"PlayScheduled","args":[2,3,0]}, {"func":"Execute","args":[8,9]}]
         })).unwrap();
             let mut archive = zip::ZipWriter::new(fs::File::create(&engine).unwrap());
             for (name, value) in [
@@ -923,8 +925,10 @@ fn single_watch_export_audio_pipeline_offsets_and_failure_cleanup() {
                 })
                 .unwrap()
             );
+            assert_eq!(report.sfx_event_counts.audio_events, 0);
             if sfx && !whole {
-                assert!(report.sfx_event_counts.audio_events > 0);
+                // More than the two that preprocess schedules.
+                assert!(report.sfx_event_counts.scheduled_effects > 2);
             }
             let phases = phases.lock().unwrap();
             assert!(phases.contains(&crate::export_progress::ExportPhase::AudioMixing));
@@ -2210,12 +2214,31 @@ fn baumkuchen_1080p_pipeline_matches_sequential_rgb_and_known_sfx_workload() {
     .unwrap();
     let events =
         collect_event_only_requests(event_session, range, true, &AtomicU8::new(0)).unwrap();
-    // The pre-binary32 event hash (2d8c…) is retained in the conformance
-    // evidence; binary32 Watch arithmetic changes derived event times.
-    // This current hash is checked against the independently produced
-    // frame-session audio requests below.
+    // Loop instance ids are the random binary32 handles of Sonolus 1.1.5
+    // (compatibility research), recorded as bit patterns. Check them on their
+    // own, and pin the timeline with each id replaced by its order of first
+    // use, which is what this hash covered when ids were sequential.
+    let mut handles: Vec<i64> = Vec::new();
+    let mut ordinal = |id: i64| match handles.iter().position(|seen| *seen == id) {
+        Some(at) => at as i64,
+        None => {
+            let handle = f32::from_bits(u32::try_from(id).unwrap());
+            assert!((1.0..2.0).contains(&handle), "handle {handle}");
+            handles.push(id);
+            handles.len() as i64 - 1
+        }
+    };
+    let mut numbered = events.requests.clone();
+    for start in &mut numbered.2 {
+        start.instance_id = ordinal(start.instance_id);
+    }
+    for stop in &mut numbered.3 {
+        stop.instance_id = ordinal(stop.instance_id);
+    }
+    // Every start has its own handle, and every stop names a started one.
+    assert_eq!(handles.len(), events.requests.2.len());
     assert_eq!(
-        hash_audio_requests(&events.requests).unwrap(),
+        hash_audio_requests(&numbered).unwrap(),
         "f4249ef11d7daa67f0b96213d09f81c847f4b14a"
     );
     assert_eq!(
