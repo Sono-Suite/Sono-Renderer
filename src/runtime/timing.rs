@@ -33,6 +33,16 @@ pub(crate) fn validate_standard_timing_entity_data(
     Ok(())
 }
 
+/// Order `(beat, value, entity)` changes by binary32 beat; of two changes on one
+/// beat the one given later comes last, so it takes effect.
+fn sort_by_beat(changes: &mut [(f64, f64, usize)]) {
+    changes.sort_by(|a, b| {
+        watch_single(a.0)
+            .total_cmp(&watch_single(b.0))
+            .then(a.2.cmp(&b.2))
+    });
+}
+
 /// Build the beat-keyed BPM map shared by the native and browser Watch hosts.
 pub(crate) fn build_bpm_map(
     changes: impl IntoIterator<Item = (f64, f64, usize)>,
@@ -43,7 +53,7 @@ pub(crate) fn build_bpm_map(
             bail!("#BPM_CHANGE entity {entity_id} has invalid beat/BPM ({beat}, {bpm})");
         }
     }
-    changes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+    sort_by_beat(&mut changes);
     Ok(changes
         .into_iter()
         .map(|(beat, bpm, _)| (beat, bpm))
@@ -93,24 +103,20 @@ impl VmContext {
         &self,
         changes: impl IntoIterator<Item = (f64, f64, usize)>,
     ) -> Result<(Vec<(f64, f64)>, Vec<(f64, f64)>)> {
-        let mut converted = Vec::new();
+        let mut changes = changes.into_iter().collect::<Vec<_>>();
+        sort_by_beat(&mut changes);
+        let mut timescale_map = Vec::with_capacity(changes.len());
         for (beat, scale, entity_id) in changes {
             if !beat.is_finite() || !scale.is_finite() {
                 bail!(
                     "#TIMESCALE_CHANGE entity {entity_id} has invalid beat/timescale ({beat}, {scale})"
                 );
             }
-            converted.push((
+            timescale_map.push((
                 self.level_beat_to_time(watch_single(beat))?,
                 watch_single(scale),
-                entity_id,
             ));
         }
-        converted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
-        let timescale_map = converted
-            .iter()
-            .map(|(time, scale, _)| (*time, *scale))
-            .collect::<Vec<_>>();
 
         // Scaled time starts at the first change's own time and integrates the
         // scale of each change from there.
@@ -169,5 +175,50 @@ impl VmContext {
     }
     pub(super) fn bpm_at_beat(&self, beat: f64) -> Result<f64> {
         Ok(self.bpm_change_at(beat).1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Lists and results as in the Testing VM (tests/reference_vm/time_beat.rs).
+    #[test]
+    fn unsorted_changes_are_ordered_by_beat() {
+        let given = |list: &[(f64, f64)]| {
+            list.iter()
+                .enumerate()
+                .map(|(id, &(beat, value))| (beat, value, id))
+                .collect::<Vec<_>>()
+        };
+        let mut context = VmContext {
+            bpm_map: build_bpm_map(given(&[
+                (0.0, 120.0),
+                (8.0, 60.0),
+                (4.0, 240.0),
+                (4.0, 30.0),
+            ]))
+            .unwrap(),
+            ..VmContext::default()
+        };
+        let (time_map, timescale_map) = context
+            .build_timescale_maps_from_beats(given(&[(0.0, 1.0), (8.0, 2.0), (4.0, 3.0)]))
+            .unwrap();
+        context.time_map = time_map;
+        context.timescale_map = timescale_map;
+
+        assert_eq!(context.bpm_at_beat(5.0).unwrap(), 30.0);
+        assert_eq!(context.bpm_at_beat(10.0).unwrap(), 60.0);
+        assert_eq!(context.beat_to_time(8.0).unwrap(), 10.0);
+        assert_eq!(context.beat_to_starting_time(20.0).unwrap(), 10.0);
+        assert_eq!(context.time_to_timescale(3.0).unwrap(), 3.0);
+        assert_eq!(context.scaled_time(10.0).unwrap(), 26.0);
+        assert_eq!(context.time_to_starting_scaled_time(5.0).unwrap(), 2.0);
+    }
+
+    #[test]
+    fn beats_equal_in_binary32_keep_the_order_given() {
+        let map = build_bpm_map([(4.000_000_01, 60.0, 0), (4.0, 30.0, 1)]).unwrap();
+        assert_eq!(map, vec![(4.000_000_01, 60.0), (4.0, 30.0)]);
     }
 }
