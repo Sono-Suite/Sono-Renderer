@@ -2,6 +2,7 @@
   import { base } from '$app/paths';
   import { previewImageFileName, rgb24ToRgba, rgbIsBlank } from '$lib/renderer/preview-image';
   import { onMount, untrack } from 'svelte';
+  import { COMPILED_LOGIC_FAULT } from '$lib/renderer/compiled-logic';
   import { RendererWorkerClient, type RendererSummary, type RenderedPixels } from '$lib/renderer/client';
   import {
     checkForNseUpdates,
@@ -599,7 +600,7 @@
     void client.pjsekaiBackgroundSupported().then((supported) => { pjsekaiSupported = supported; }, () => { pjsekaiSupported = false; });
     void loading.run('init', 'Starting renderer…', () => client?.ready).catch(() => {});
     void loadBundledNse(engineSelectionGeneration);
-    client.onProgress = ({ frameIndex, target }) => { status = `Replaying Watch: frame ${frameIndex} of ${target}…`; };
+    client.onProgress = showReplayProgress;
     client.ready
       .then(() => { if (!exportManager.state.running && !exportManager.state.result && !bundledEngineFile) status = 'Ready. Files stay in your browser.'; })
       .catch((reason: unknown) => {
@@ -668,6 +669,32 @@
   /** Bundled Next SEKAI defaults and engine, for categories chosen as "Next SEKAI default". Undefined when not loaded. */
   function bundledNextSekai(): { defaults: File; engine: File } | undefined {
     return bundledDefaultsFile && bundledEngineFile ? { defaults: bundledDefaultsFile, engine: bundledEngineFile } : undefined;
+  }
+
+  /**
+   * A renderer that faulted in compiled chart logic cannot be used again. Start a fresh one with
+   * the setting off; the selected files load into it on the next frame.
+   */
+  async function replaceFaultedRenderer() {
+    optInCompiledLogic = false;
+    persistRenderSettings();
+    client?.dispose();
+    client = new RendererWorkerClient(base);
+    client.onProgress = showReplayProgress;
+    held = {};
+    loadedPresentation = null;
+    configuredMv = false;
+    configuredMvFile = null;
+    configuredMvUrl = '';
+    configuredMvOptions = '';
+    effectClips = new EffectClipCache();
+    await client.ready;
+    if (bundledSkinFile) await client.loadNextSekaiSkin(bundledSkinFile);
+    warning = 'Compiled chart logic stopped the renderer, so it was turned off and the renderer restarted.';
+  }
+
+  function showReplayProgress({ frameIndex, target }: { frameIndex: number; target: number }) {
+    status = `Replaying Watch: frame ${frameIndex} of ${target}…`;
   }
 
   async function loadBundledNse(selectionGeneration: number) {
@@ -1660,8 +1687,18 @@
     } catch (reason) {
       // The status line carries the reason too, so a stop is never silent.
       const message = messageOf(reason);
-      error = message;
-      status = `Rendering stopped: ${message}`;
+      if (message === COMPILED_LOGIC_FAULT) {
+        try {
+          await replaceFaultedRenderer();
+          await loading.run('render', 'Rendering frame…', () => drawFrame(validFrame(frameIndex), undefined, undefined, 1, true));
+        } catch (retryReason) {
+          error = messageOf(retryReason);
+          status = `Rendering stopped: ${error}`;
+        }
+      } else {
+        error = message;
+        status = `Rendering stopped: ${message}`;
+      }
     } finally {
       busy = false;
       preloadPreview();
@@ -1941,7 +1978,10 @@
       void initialRate;
     } catch (reason) {
       if (!playing) status = 'Playback paused.';
-      else { error = messageOf(reason); status = 'Playback stopped.'; }
+      else if (messageOf(reason) === COMPILED_LOGIC_FAULT) {
+        await replaceFaultedRenderer().catch((failed: unknown) => { error = messageOf(failed); });
+        status = 'Playback stopped. Press play to continue on the interpreter.';
+      } else { error = messageOf(reason); status = 'Playback stopped.'; }
     } finally {
       playing = false;
       busy = false;

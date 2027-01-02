@@ -22,7 +22,10 @@ compares against that newer source instead.
   switches between frames once the program is ready; a session waiting for
   background precompilation switches the same way. Performance benchmark samples
   whose graph is not yet cached therefore time a mix of both.
-- Steps 3 to 6: not started.
+- Step 4: the browser already compiled on a worker while the interpreter
+  rendered. A trap now replaces the renderer with the setting off. Browser
+  compile and frame times have not been measured.
+- Steps 3, 5 and 6: not started.
 
 ## Initial measurements
 

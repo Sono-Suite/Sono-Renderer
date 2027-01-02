@@ -11,6 +11,14 @@ export type CompiledLogicSession = {
 
 const HOST_IMPORTS = ['pow', 'mem_get', 'mem_set', 'mem_get_shifted', 'mem_set_shifted', 'sin', 'cos', 'tan', 'log', 'eval', 'rem', 'draw'];
 
+/** The reply a renderer that faulted while running compiled chart logic gives from then on. */
+export const COMPILED_LOGIC_FAULT = 'Compiled chart logic stopped the renderer.';
+
+/** A WebAssembly trap leaves the session unusable; only a fresh renderer recovers. */
+export function isCompiledLogicFault(error: unknown, compiledCallbacks: number): boolean {
+  return compiledCallbacks > 0 && error instanceof WebAssembly.RuntimeError;
+}
+
 /** Table slots are reused, so that replaced modules can be collected. */
 const slots: number[] = [];
 

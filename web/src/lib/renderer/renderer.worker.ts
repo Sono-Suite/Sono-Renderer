@@ -153,6 +153,7 @@ let compiledLogic = false;
 let compiledEngine: Uint8Array | undefined;
 let compileWorker: Worker | undefined;
 let compiledCallbacks = 0;
+let compiledLogicFaulted = false;
 const mvSource = new MvFrameSource();
 let mvLoaded = false;
 let mvEnabled = false;
@@ -193,7 +194,8 @@ function schedulePreload(generation: number, request: { limit: number; width: nu
       if (generation !== preloadGeneration) return;
       try {
         if (preloadSlice(requireSession(), timeline, request)) schedulePreload(generation, request);
-      } catch {
+      } catch (error) {
+        compiledLogicFaulted ||= isCompiledLogicFault(error, compiledCallbacks);
         // The next request starts from a clean session and reports the failure itself.
         timeline.lastFrame = undefined;
       }
@@ -204,6 +206,7 @@ function schedulePreload(generation: number, request: { limit: number; width: nu
 async function handleRequest(request: RendererWorkerRequest, requestedEpoch: number) {
   let pendingBitmap: ImageBitmap | undefined;
   try {
+    if (compiledLogicFaulted) throw new Error(COMPILED_LOGIC_FAULT);
     let result: unknown;
     let transfer: Transferable[] = [];
     switch (request.type) {
@@ -728,10 +731,11 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
       if (error instanceof Error && error.message === 'Rendering cancelled.') timeline.resendAudio = true;
       else timeline.lastFrame = undefined;
     }
+    compiledLogicFaulted ||= isCompiledLogicFault(error, compiledCallbacks);
     replyTo(request).postMessage({
       id: request.id,
       ok: false,
-      error: error instanceof Error ? error.message : String(error)
+      error: compiledLogicFaulted ? COMPILED_LOGIC_FAULT : error instanceof Error ? error.message : String(error)
     });
   }
 }
@@ -951,7 +955,7 @@ function bitmapFromRgb(rgb: Uint8Array, width: number, height: number): ImageBit
   }
 }
 
-import { installCompiledLogic, removeCompiledLogic, type CompiledLogicSession } from './compiled-logic.ts';
+import { COMPILED_LOGIC_FAULT, installCompiledLogic, isCompiledLogicFault, removeCompiledLogic, type CompiledLogicSession } from './compiled-logic.ts';
 import { assertCompatibleRendererSession, buildRendererWasmUrls } from './wasm-compat.ts';
 
 declare const __SONO_RENDERER_WASM_JS_DIGEST__: string;
