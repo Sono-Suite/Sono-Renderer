@@ -80,7 +80,7 @@ fn bound_to_i32(value: f64) -> i32 {
 pub(super) fn eval(vm: &mut RefVm<'_>, index: usize, func: &str) -> Result<f64, String> {
     let count = vm.nodes[index].args.len();
     require_arity(func, count, 2)?;
-    let args = vm.eval_all_args(index)?;
+    let args = vm.eval_args(index, 2)?;
     let (lo, hi) = (args[0], args[1]);
     match func {
         "Random" => {
@@ -167,13 +167,11 @@ mod tests {
         // Degenerate interval returns the bound itself.
         let (nodes, entry) = binary_graph("Random", 2.5, 2.5);
         assert_eq!(both_ok(&nodes, entry).0, 2.5);
-        // Arity is fixed at two; one and three operands are rejected.
-        for args in [1usize, 3] {
-            let mut g = Graph::new();
-            let vals: Vec<usize> = (0..args).map(|i| g.val(i as f64)).collect();
-            let entry = g.call("Random", &vals);
-            assert!(RefVm::new(&g.nodes).execute(entry).is_err());
-        }
+        // Two operands are needed; one is rejected.
+        let mut g = Graph::new();
+        let only = g.val(0.0);
+        let entry = g.call("Random", &[only]);
+        assert!(RefVm::new(&g.nodes).execute(entry).is_err());
         // Reversed and non-finite bounds: see `numeric_compat.rs`.
     }
 

@@ -490,6 +490,17 @@ impl<'a> RefVm<'a> {
         Ok(out)
     }
 
+    /// The first `count` operands, in order: all that a fixed-count function runs.
+    pub(crate) fn eval_args(
+        &mut self,
+        node_index: usize,
+        count: usize,
+    ) -> Result<Vec<f64>, String> {
+        (0..count)
+            .map(|arg| self.eval_arg(node_index, arg))
+            .collect()
+    }
+
     pub(crate) fn finish_block(
         &mut self,
         this_depth: usize,
@@ -676,12 +687,12 @@ impl<'a> RefVm<'a> {
             }
             "Clamp" => {
                 require_arity(func, count, 3)?;
-                let args = self.eval_all_args(index)?;
+                let args = self.eval_args(index, 3)?;
                 ref_clamp(args[0], args[1], args[2])
             }
             "Lerp" | "LerpClamped" => {
                 require_arity(func, count, 3)?;
-                let args = self.eval_all_args(index)?;
+                let args = self.eval_args(index, 3)?;
                 let (a, b, t_raw) = (args[0], args[1], args[2]);
                 let t = if func == "LerpClamped" {
                     clamp01(t_raw)
@@ -692,7 +703,7 @@ impl<'a> RefVm<'a> {
             }
             "Unlerp" | "UnlerpClamped" => {
                 require_arity(func, count, 3)?;
-                let args = self.eval_all_args(index)?;
+                let args = self.eval_args(index, 3)?;
                 let (min_v, max_v, val) = (args[0], args[1], args[2]);
                 let t = f32_boundary(f32_boundary(val - min_v) / f32_boundary(max_v - min_v));
                 if func == "UnlerpClamped" {
@@ -703,7 +714,7 @@ impl<'a> RefVm<'a> {
             }
             "Remap" | "RemapClamped" => {
                 require_arity(func, count, 5)?;
-                let args = self.eval_all_args(index)?;
+                let args = self.eval_args(index, 5)?;
                 let (from_min, from_max, to_min, to_max, val) =
                     (args[0], args[1], args[2], args[3], args[4]);
                 let t_raw =
@@ -1044,7 +1055,7 @@ impl<'a> RefVm<'a> {
                 require_arity(func, count, expected)?;
                 // Sonolus v1.1.5 Judge/JudgeSimple take Single operands and subtract in Single.
                 let args: Vec<f64> = self
-                    .eval_all_args(index)?
+                    .eval_args(index, expected)?
                     .into_iter()
                     .map(f32_boundary)
                     .collect();
@@ -1081,19 +1092,20 @@ impl<'a> RefVm<'a> {
             // ---------------- Watch no-ops that still evaluate operands ----------------
             "StreamSet" => {
                 require_arity(func, count, 3)?;
-                let _ = self.eval_all_args(index)?;
+                let _ = self.eval_args(index, 3)?;
                 0.0
             }
             "ExportValue" => {
                 require_arity(func, count, 2)?;
-                let _ = self.eval_all_args(index)?;
+                let _ = self.eval_args(index, 2)?;
                 0.0
             }
 
             // ---------------- Debug & Resource queries ----------------
             "DebugLog" => {
                 require_arity(func, count, 1)?;
-                let value = self.eval_arg(index, 0)?;
+                // 1.1.5 runs surplus operands of DebugLog, unlike other fixed counts.
+                let value = self.eval_all_args(index)?[0];
                 // 1.1.5: the log is recorded only in debug mode.
                 if self.debug_enabled {
                     self.effects.push(RefEffect::DebugLog { value });
@@ -1155,7 +1167,7 @@ impl<'a> RefVm<'a> {
             "Play" => {
                 // 1.1.5 Watch ignores an immediate Play: the operands run, nothing is played.
                 require_arity(func, count, 2)?;
-                self.eval_all_args(index)?;
+                self.eval_args(index, 2)?;
                 0.0
             }
             "PlayScheduled" => {

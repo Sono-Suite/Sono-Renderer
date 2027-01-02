@@ -50,10 +50,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -67,6 +64,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:414",
       "sono_gcc_route": "direct",
@@ -309,10 +309,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -326,6 +323,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "fallback",
@@ -397,10 +397,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -414,6 +411,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "fallback",
@@ -485,10 +485,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -502,6 +499,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "fallback",
@@ -559,11 +559,7 @@
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ],
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -576,6 +572,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:571",
       "sono_gcc_route": "fallback",
@@ -634,10 +634,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -651,6 +648,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1155",
       "sono_gcc_route": "fallback",
@@ -709,10 +709,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -726,6 +723,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1156",
       "sono_gcc_route": "fallback",
@@ -782,10 +782,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -799,6 +796,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1154",
       "sono_gcc_route": "fallback",
@@ -859,10 +859,7 @@
       "evidence_note": "Mixed evidence: segment formula supported, anchor and boundary assumed.",
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -876,6 +873,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1153",
       "sono_gcc_route": "fallback",
@@ -932,10 +932,7 @@
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -949,6 +946,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:639",
       "sono_gcc_route": "direct",
@@ -998,11 +998,7 @@
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ],
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -1015,6 +1011,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:647",
       "sono_gcc_route": "direct",
@@ -1074,10 +1074,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -1091,6 +1088,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
@@ -1140,12 +1140,7 @@
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -1157,6 +1152,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:430",
       "sono_gcc_route": "direct",
@@ -1207,14 +1207,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        5
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
-        4,
+        5,
         6,
         7,
         8,
@@ -1224,6 +1217,13 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:938",
       "sono_gcc_route": "fallback",
@@ -1285,10 +1285,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -1302,6 +1299,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
@@ -1374,10 +1374,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -1391,6 +1388,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "fallback",
@@ -1451,10 +1451,7 @@
         "recorded as RefEffect only; empty resource sets in the default WatchVm"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -1468,6 +1465,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:972",
       "sono_gcc_route": "fallback",
@@ -1540,22 +1540,7 @@
         13,
         14
       ],
-      "testing_vm_rejected_arities": [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14
-      ],
+      "testing_vm_rejected_arities": [],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:978",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
@@ -1611,10 +1596,7 @@
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -1628,6 +1610,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:536",
       "sono_gcc_route": "fallback",
@@ -1681,11 +1666,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -1698,6 +1679,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:836",
       "sono_gcc_route": "direct",
@@ -1748,12 +1733,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -1765,6 +1745,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:840",
       "sono_gcc_route": "fallback",
@@ -1810,13 +1795,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        4
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
+        4,
         5,
         6,
         7,
@@ -1827,6 +1806,12 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:877",
       "sono_gcc_route": "direct",
@@ -1875,11 +1860,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -1892,6 +1873,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:835",
       "sono_gcc_route": "direct",
@@ -1942,12 +1927,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -1959,6 +1939,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:839",
       "sono_gcc_route": "fallback",
@@ -2004,13 +1989,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        4
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
+        4,
         5,
         6,
         7,
@@ -2021,6 +2000,12 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:876",
       "sono_gcc_route": "direct",
@@ -2071,10 +2056,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -2088,6 +2070,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1168",
       "sono_gcc_route": "fallback",
@@ -2855,11 +2840,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -2872,6 +2853,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
@@ -3093,11 +3078,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -3110,6 +3091,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:965",
       "sono_gcc_route": "fallback",
@@ -3177,10 +3162,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -3194,6 +3176,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
@@ -3255,10 +3240,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -3272,6 +3254,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
@@ -3325,11 +3310,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -3342,6 +3323,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:727",
       "sono_gcc_route": "direct",
@@ -3456,13 +3441,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        4
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
+        4,
         5,
         6,
         7,
@@ -3473,6 +3452,12 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:736",
       "sono_gcc_route": "direct",
@@ -3536,11 +3521,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -3553,6 +3534,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
@@ -3618,11 +3603,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -3635,6 +3616,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
@@ -3686,10 +3671,7 @@
         "recorded as RefEffect only; empty resource sets in the default WatchVm"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -3703,6 +3685,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:983",
       "sono_gcc_route": "fallback",
@@ -3760,10 +3745,7 @@
         "recorded as RefEffect only; empty resource sets in the default WatchVm"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -3777,6 +3759,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:983",
       "sono_gcc_route": "fallback",
@@ -3834,10 +3819,7 @@
         "recorded as RefEffect only; empty resource sets in the default WatchVm"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -3851,6 +3833,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:983",
       "sono_gcc_route": "fallback",
@@ -3909,12 +3894,7 @@
         "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -3926,6 +3906,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:595",
       "sono_gcc_route": "direct",
@@ -3975,11 +3960,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -3992,6 +3973,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:834",
       "sono_gcc_route": "direct",
@@ -4042,12 +4027,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -4059,6 +4039,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:838",
       "sono_gcc_route": "fallback",
@@ -4104,13 +4089,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        4
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
+        4,
         5,
         6,
         7,
@@ -4121,6 +4100,12 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:875",
       "sono_gcc_route": "direct",
@@ -4169,11 +4154,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -4186,6 +4167,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:833",
       "sono_gcc_route": "direct",
@@ -4236,12 +4221,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -4253,6 +4233,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:837",
       "sono_gcc_route": "fallback",
@@ -4298,13 +4283,7 @@
         "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
       ],
       "testing_vm_accepted_arities": [
-        4
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
+        4,
         5,
         6,
         7,
@@ -4315,6 +4294,12 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:874",
       "sono_gcc_route": "direct",
@@ -4380,7 +4365,13 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        8
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "testing_vm_rejected_arities": [
         0,
@@ -4390,13 +4381,7 @@
         4,
         5,
         6,
-        7,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14
+        7
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:906",
       "sono_gcc_route": "fallback",
@@ -4458,14 +4443,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        5
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
-        4,
+        5,
         6,
         7,
         8,
@@ -4475,6 +4453,13 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:906",
       "sono_gcc_route": "fallback",
@@ -4605,12 +4590,7 @@
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -4622,6 +4602,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:442",
       "sono_gcc_route": "direct",
@@ -4671,12 +4656,7 @@
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -4688,6 +4668,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:442",
       "sono_gcc_route": "direct",
@@ -4754,11 +4739,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -4771,6 +4752,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
@@ -4834,11 +4819,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -4851,6 +4832,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
@@ -4899,10 +4884,7 @@
         "natural-log base is assumed; not pinned"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -4916,6 +4898,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "direct",
@@ -4966,11 +4951,7 @@
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ],
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -4983,6 +4964,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:424",
       "sono_gcc_route": "direct",
@@ -5033,11 +5018,7 @@
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ],
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -5050,6 +5031,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:418",
       "sono_gcc_route": "direct",
@@ -5181,7 +5166,12 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        9
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
       ],
       "testing_vm_rejected_arities": [
         0,
@@ -5192,12 +5182,7 @@
         5,
         6,
         7,
-        8,
-        10,
-        11,
-        12,
-        13,
-        14
+        8
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1168",
       "sono_gcc_route": "fallback",
@@ -5359,10 +5344,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -5376,6 +5358,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:410",
       "sono_gcc_route": "direct",
@@ -5437,10 +5422,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -5454,6 +5436,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:499",
       "sono_gcc_route": "direct",
@@ -5517,11 +5502,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -5534,6 +5515,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
@@ -5665,11 +5650,7 @@
         "RefEffect record shape is RefVm's own; absent z2-z4 reuse z1 (production policy, not official)"
       ],
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -5682,6 +5663,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1024",
       "sono_gcc_route": "fallback",
@@ -5739,10 +5724,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -5756,6 +5738,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1165",
       "sono_gcc_route": "fallback",
@@ -5814,11 +5799,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -5831,6 +5812,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1165",
       "sono_gcc_route": "fallback",
@@ -5887,12 +5872,7 @@
         "RefEffect record shape is RefVm's own; absent z2-z4 reuse z1 (production policy, not official)"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -5904,6 +5884,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1035",
       "sono_gcc_route": "fallback",
@@ -6041,10 +6026,7 @@
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -6058,6 +6040,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "fallback",
@@ -6194,14 +6179,7 @@
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ],
       "testing_vm_accepted_arities": [
-        5
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
-        4,
+        5,
         6,
         7,
         8,
@@ -6211,6 +6189,13 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:464",
       "sono_gcc_route": "direct",
@@ -6260,14 +6245,7 @@
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ],
       "testing_vm_accepted_arities": [
-        5
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
-        4,
+        5,
         6,
         7,
         8,
@@ -6277,6 +6255,13 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:464",
       "sono_gcc_route": "direct",
@@ -6325,10 +6310,7 @@
         "tie rule (ties away from zero) is an assumption"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -6342,6 +6324,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
@@ -6395,12 +6380,7 @@
         "entity-memory length guard and Runtime block policy are production-side and not re-derived here"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -6412,6 +6392,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:357",
       "sono_gcc_route": "direct",
@@ -6464,12 +6449,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -6481,6 +6461,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:358",
       "sono_gcc_route": "direct",
@@ -6532,13 +6517,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        4
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
+        4,
         5,
         6,
         7,
@@ -6549,6 +6528,12 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:358",
       "sono_gcc_route": "fallback",
@@ -6597,14 +6582,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        5
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
-        4,
+        5,
         6,
         7,
         8,
@@ -6614,6 +6592,13 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:358",
       "sono_gcc_route": "direct",
@@ -6663,12 +6648,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -6680,6 +6660,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:361",
       "sono_gcc_route": "direct",
@@ -6739,13 +6724,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        4
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
+        4,
         5,
         6,
         7,
@@ -6756,6 +6735,12 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:361",
       "sono_gcc_route": "fallback",
@@ -6812,14 +6797,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        5
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
-        4,
+        5,
         6,
         7,
         8,
@@ -6829,6 +6807,13 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:361",
       "sono_gcc_route": "direct",
@@ -6886,12 +6871,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -6903,6 +6883,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:362",
       "sono_gcc_route": "direct",
@@ -6962,13 +6947,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        4
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
+        4,
         5,
         6,
         7,
@@ -6979,6 +6958,12 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:362",
       "sono_gcc_route": "fallback",
@@ -7035,14 +7020,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        5
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
-        4,
+        5,
         6,
         7,
         8,
@@ -7052,6 +7030,13 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:362",
       "sono_gcc_route": "direct",
@@ -7110,12 +7095,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -7127,6 +7107,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:360",
       "sono_gcc_route": "direct",
@@ -7186,13 +7171,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        4
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
+        4,
         5,
         6,
         7,
@@ -7203,6 +7182,12 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:360",
       "sono_gcc_route": "fallback",
@@ -7258,14 +7243,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        5
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
-        4,
+        5,
         6,
         7,
         8,
@@ -7275,6 +7253,13 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:360",
       "sono_gcc_route": "direct",
@@ -7333,13 +7318,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        4
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
+        4,
         5,
         6,
         7,
@@ -7350,6 +7329,12 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:357",
       "sono_gcc_route": "fallback",
@@ -7397,12 +7382,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -7414,6 +7394,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:364",
       "sono_gcc_route": "direct",
@@ -7473,13 +7458,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        4
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
+        4,
         5,
         6,
         7,
@@ -7490,6 +7469,12 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:364",
       "sono_gcc_route": "fallback",
@@ -7546,14 +7531,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        5
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
-        4,
+        5,
         6,
         7,
         8,
@@ -7563,6 +7541,13 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:364",
       "sono_gcc_route": "direct",
@@ -7621,12 +7606,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -7638,6 +7618,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:363",
       "sono_gcc_route": "direct",
@@ -7697,13 +7682,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        4
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
+        4,
         5,
         6,
         7,
@@ -7714,6 +7693,12 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:363",
       "sono_gcc_route": "fallback",
@@ -7770,14 +7755,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        5
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
-        4,
+        5,
         6,
         7,
         8,
@@ -7787,6 +7765,13 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:363",
       "sono_gcc_route": "direct",
@@ -7845,14 +7830,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        5
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
-        4,
+        5,
         6,
         7,
         8,
@@ -7862,6 +7840,13 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:357",
       "sono_gcc_route": "direct",
@@ -7912,12 +7897,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -7929,6 +7909,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:359",
       "sono_gcc_route": "direct",
@@ -7988,13 +7973,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        4
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
+        4,
         5,
         6,
         7,
@@ -8005,6 +7984,12 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:359",
       "sono_gcc_route": "fallback",
@@ -8061,14 +8046,7 @@
         "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
       ],
       "testing_vm_accepted_arities": [
-        5
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
-        3,
-        4,
+        5,
         6,
         7,
         8,
@@ -8078,6 +8056,13 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:359",
       "sono_gcc_route": "direct",
@@ -8144,10 +8129,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -8161,6 +8143,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
@@ -8224,10 +8209,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -8241,6 +8223,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
@@ -8313,10 +8298,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -8330,6 +8312,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "fallback",
@@ -8461,7 +8446,10 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        11
+        11,
+        12,
+        13,
+        14
       ],
       "testing_vm_rejected_arities": [
         0,
@@ -8474,10 +8462,7 @@
         7,
         8,
         9,
-        10,
-        12,
-        13,
-        14
+        10
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1168",
       "sono_gcc_route": "fallback",
@@ -8533,10 +8518,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -8550,6 +8532,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1165",
       "sono_gcc_route": "fallback",
@@ -8606,11 +8591,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -8623,6 +8604,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1165",
       "sono_gcc_route": "fallback",
@@ -8679,11 +8664,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -8696,6 +8677,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1161",
       "sono_gcc_route": "fallback",
@@ -8752,11 +8737,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -8769,6 +8750,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1161",
       "sono_gcc_route": "fallback",
@@ -8828,11 +8813,7 @@
       "evidence_note": "1.1.5 interpolation formula not decoded.",
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -8845,6 +8826,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1161",
       "sono_gcc_route": "fallback",
@@ -8902,11 +8887,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -8919,6 +8900,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1161",
       "sono_gcc_route": "fallback",
@@ -9233,12 +9218,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -9250,6 +9230,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:960",
       "sono_gcc_route": "fallback",
@@ -9468,10 +9453,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -9485,6 +9467,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
@@ -9557,10 +9542,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -9574,6 +9556,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "fallback",
@@ -9633,10 +9618,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -9650,6 +9632,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1157",
       "sono_gcc_route": "fallback",
@@ -9707,10 +9692,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -9724,6 +9706,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1160",
       "sono_gcc_route": "fallback",
@@ -9780,10 +9765,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -9797,6 +9779,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1159",
       "sono_gcc_route": "fallback",
@@ -9854,10 +9839,7 @@
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -9871,6 +9853,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1158",
       "sono_gcc_route": "fallback",
@@ -9938,10 +9923,7 @@
         ]
       },
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -9955,6 +9937,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
@@ -10005,12 +9990,7 @@
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -10022,6 +10002,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:453",
       "sono_gcc_route": "direct",
@@ -10072,12 +10057,7 @@
         "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
       ],
       "testing_vm_accepted_arities": [
-        3
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
-        2,
+        3,
         4,
         5,
         6,
@@ -10089,6 +10069,11 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:453",
       "sono_gcc_route": "direct",
@@ -10207,11 +10192,7 @@
       "evidence_note": "Sequences are not compared. maintainer research record (not published) (2026-12-06) is stale: it describes SplitMix64 and a 0x6a09e667f3bcc909 seed.",
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -10224,6 +10205,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1152",
       "sono_gcc_route": "fallback",
@@ -10278,11 +10263,7 @@
       "evidence_note": "Empty ranges wrap (no check in 1.1.5). +Inf -> i32::MIN is supported by the select pattern (not a live differential). The earlier audit note about saturating conversion +Inf was an overstatement: ordinary saturating conversion saturates to INT32_MAX.",
       "evidence_batch": "newest-22 (2026-12-27 review)",
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -10295,6 +10276,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1152",
       "sono_gcc_route": "fallback",
@@ -10342,9 +10327,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        0
-      ],
-      "testing_vm_rejected_arities": [
+        0,
         1,
         2,
         3,
@@ -10360,6 +10343,7 @@
         13,
         14
       ],
+      "testing_vm_rejected_arities": [],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1060",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
@@ -10406,10 +10390,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -10423,6 +10404,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1066",
       "sono_gcc_route": "fallback",
@@ -10470,9 +10454,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        0
-      ],
-      "testing_vm_rejected_arities": [
+        0,
         1,
         2,
         3,
@@ -10488,6 +10470,7 @@
         13,
         14
       ],
+      "testing_vm_rejected_arities": [],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1077",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
@@ -10534,10 +10517,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -10551,6 +10531,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1086",
       "sono_gcc_route": "fallback",
@@ -10598,10 +10581,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -10615,6 +10595,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1093",
       "sono_gcc_route": "fallback",
@@ -10662,9 +10645,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        0
-      ],
-      "testing_vm_rejected_arities": [
+        0,
         1,
         2,
         3,
@@ -10680,6 +10661,7 @@
         13,
         14
       ],
+      "testing_vm_rejected_arities": [],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1101",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
@@ -10726,10 +10708,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -10743,6 +10722,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1108",
       "sono_gcc_route": "fallback",
@@ -10790,11 +10772,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -10807,6 +10785,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1118",
       "sono_gcc_route": "fallback",
@@ -10854,10 +10836,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -10871,6 +10850,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1108",
       "sono_gcc_route": "fallback",
@@ -10918,11 +10900,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        2
-      ],
-      "testing_vm_rejected_arities": [
-        0,
-        1,
+        2,
         3,
         4,
         5,
@@ -10935,6 +10913,10 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1118",
       "sono_gcc_route": "fallback",
@@ -10982,9 +10964,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        0
-      ],
-      "testing_vm_rejected_arities": [
+        0,
         1,
         2,
         3,
@@ -11000,6 +10980,7 @@
         13,
         14
       ],
+      "testing_vm_rejected_arities": [],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1130",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
@@ -11046,10 +11027,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -11063,6 +11041,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1134",
       "sono_gcc_route": "fallback",
@@ -11110,9 +11091,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        0
-      ],
-      "testing_vm_rejected_arities": [
+        0,
         1,
         2,
         3,
@@ -11128,6 +11107,7 @@
         13,
         14
       ],
+      "testing_vm_rejected_arities": [],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1140",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
@@ -11176,10 +11156,7 @@
         "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -11193,6 +11170,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1144",
       "sono_gcc_route": "fallback",
@@ -11239,10 +11219,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -11256,6 +11233,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -11309,10 +11289,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -11326,6 +11303,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -11379,10 +11359,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -11396,6 +11373,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -11449,10 +11429,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -11466,6 +11443,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -11519,10 +11499,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -11536,6 +11513,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -11589,10 +11569,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -11606,6 +11583,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -11659,10 +11639,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -11676,6 +11653,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -11729,10 +11709,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -11746,6 +11723,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -11799,10 +11779,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -11816,6 +11793,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -11869,10 +11849,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -11886,6 +11863,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -11939,10 +11919,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -11956,6 +11933,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12009,10 +11989,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12026,6 +12003,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12079,10 +12059,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12096,6 +12073,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12149,10 +12129,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12166,6 +12143,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12219,10 +12199,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12236,6 +12213,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12289,10 +12269,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12306,6 +12283,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12359,10 +12339,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12376,6 +12353,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12429,10 +12409,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12446,6 +12423,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12499,10 +12479,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12516,6 +12493,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12569,10 +12549,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12586,6 +12563,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12639,10 +12619,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12656,6 +12633,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12709,10 +12689,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12726,6 +12703,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12779,10 +12759,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12796,6 +12773,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12849,10 +12829,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12866,6 +12843,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12919,10 +12899,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -12936,6 +12913,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -12989,10 +12969,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -13006,6 +12983,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -13059,10 +13039,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -13076,6 +13053,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -13129,10 +13109,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -13146,6 +13123,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -13199,10 +13179,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -13216,6 +13193,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -13269,10 +13249,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -13286,6 +13263,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -13339,10 +13319,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -13356,6 +13333,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -13409,10 +13389,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -13426,6 +13403,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -13479,10 +13459,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -13496,6 +13473,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -13549,10 +13529,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -13566,6 +13543,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -13619,10 +13599,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -13636,6 +13613,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",
@@ -13689,10 +13669,7 @@
         "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
       ],
       "testing_vm_accepted_arities": [
-        1
-      ],
-      "testing_vm_rejected_arities": [
-        0,
+        1,
         2,
         3,
         4,
@@ -13706,6 +13683,9 @@
         12,
         13,
         14
+      ],
+      "testing_vm_rejected_arities": [
+        0
       ],
       "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
       "sono_gcc_route": "fallback",

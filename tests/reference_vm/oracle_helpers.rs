@@ -205,8 +205,11 @@ pub(crate) fn fold_f32(values: &[f64], op: impl Fn(f64, f64) -> f64) -> Result<f
         .fold(f32_boundary(*first), |acc, &v| f32_boundary(op(acc, v))))
 }
 
+///
+/// 1.1.5 compiles a fixed-count function with its own count and never runs surplus
+/// operands, so only too few operands is an error.
 pub(crate) fn require_arity(func: &str, got: usize, expected: usize) -> Result<(), String> {
-    if got != expected {
+    if got < expected {
         return Err(format!("{func} expects {expected} args, got {got}"));
     }
     Ok(())

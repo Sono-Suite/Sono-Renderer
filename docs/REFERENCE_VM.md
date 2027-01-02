@@ -207,7 +207,12 @@ contending with another build's target directory, pass
   the callbacks that accept `Spawn` and particle effects were checked on 1.1.5.
 - **Scope of enforcement:** permissions apply only when a lifecycle stage is set. RefVm
   covers Watch; other Sonolus modes are outside this project's scope.
-- **Not established:** arity of fixed-arity operations beyond those listed (RefVm rejects),
+- **Surplus operands:** on an operation with a fixed operand count, 1.1.5 does not run
+  surplus operands and they do not change the result. `DebugLog` is the exception and runs
+  all of them. RefVm does the same. Variadic operations are unaffected. 1.1.5 can run surplus
+  operands where some operands are constants (`Break`, writes, `Play`, sound and particle
+  calls); RefVm does not model that.
+- **Not established:** results with too few operands (RefVm rejects them),
   math library agreement, the `Random` state source, `Copy` source slots outside a block (1.1.5 returns leftover
   memory there, which no reference can reproduce; RefVm reads 0),
   data-dependent block sizes, and the `Or`, `Switch`, `Copy` and shifted-form special cases.

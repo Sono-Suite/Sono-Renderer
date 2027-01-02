@@ -527,14 +527,34 @@ fn trig_and_angle_conversions_follow_documented_definitions() {
             "{func}({arg}) = {got}, expected {expected}"
         );
     }
-    assert!(
-        doc_eval_call("Sin", &[0.0, 0.0]).is_err(),
-        "Sin takes exactly one argument"
+    assert_eq!(
+        doc_eval_call("Sin", &[0.0, 1.0]),
+        Ok(0.0),
+        "a surplus operand does not change the result"
     );
     assert!(
         doc_eval_call("Radian", &[]).is_err(),
-        "Radian takes exactly one argument"
+        "Radian needs its argument"
     );
+}
+
+#[test]
+fn surplus_operands_are_not_run_except_by_debug_log() {
+    // 1.1.5 compiles a fixed-count function with its own count, so a surplus
+    // operand never runs. DebugLog is the exception: all its operands run.
+    for (func, logs) in [("Abs", 1), ("DebugLog", 2)] {
+        let mut g = Graph::new();
+        let first = g.val(1.0);
+        let inner = g.val(2.0);
+        let surplus = g.call("DebugLog", &[inner]);
+        let entry = g.call(func, &[first, surplus]);
+        let mut vm = RefVm::new(&g.nodes);
+        vm.debug_enabled = true;
+        vm.execute(entry).unwrap();
+        // DebugLog records its own value after its operands have run.
+        let expected = if func == "DebugLog" { logs } else { 0 };
+        assert_eq!(vm.effects.len(), expected, "{func}");
+    }
 }
 
 #[test]

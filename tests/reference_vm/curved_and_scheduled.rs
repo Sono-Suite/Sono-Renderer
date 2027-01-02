@@ -86,7 +86,7 @@ pub(super) fn eval_add_life_scheduled(vm: &mut RefVm<'_>, index: usize) -> Resul
                 .to_owned(),
         );
     }
-    let args = vm.eval_all_args(index)?;
+    let args = vm.eval_args(index, 2)?;
     // 1.1.5 takes the life value as an integer: truncation toward zero, saturated to
     // 32 bits, with NaN as 0.
     let value = args[0] as f32 as i32;

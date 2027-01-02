@@ -238,15 +238,13 @@ mod tests {
             "TimeToStartingScaledTime",
         ] {
             let mut g = Graph::new();
-            let a = g.val(1.0);
-            let b = g.val(2.0);
-            let entry = g.call(func, &[a, b]);
+            let entry = g.call(func, &[]);
             let nodes = g.nodes;
             let mut vm = RefVm::new(&nodes);
             configure(&mut vm);
             assert!(
                 vm.execute(entry).is_err(),
-                "{func} must reject two arguments"
+                "{func} must reject a missing argument"
             );
             assert!(vm.effects.is_empty());
         }

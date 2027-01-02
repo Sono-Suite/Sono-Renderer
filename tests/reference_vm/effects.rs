@@ -44,7 +44,7 @@ pub(super) fn eval_looped(vm: &mut RefVm<'_>, index: usize, func: &str) -> Resul
         }
         "PlayLoopedScheduled" => {
             require_arity(func, vm.nodes[index].args.len(), 2)?;
-            let args = vm.eval_all_args(index)?;
+            let args = vm.eval_args(index, 2)?;
             if !vm.host_accepts(HostGate::Audio) || !resource_loaded(&vm.effect_clips, args[0]) {
                 return Ok(0.0);
             }
@@ -63,7 +63,7 @@ pub(super) fn eval_looped(vm: &mut RefVm<'_>, index: usize, func: &str) -> Resul
         }
         "StopLoopedScheduled" => {
             require_arity(func, vm.nodes[index].args.len(), 2)?;
-            let args = vm.eval_all_args(index)?;
+            let args = vm.eval_args(index, 2)?;
             let stop = RefEffect::LoopedStop {
                 loop_id: args[0],
                 end_time: Some(args[1]),
@@ -81,7 +81,7 @@ pub(super) fn eval_particle(vm: &mut RefVm<'_>, index: usize, func: &str) -> Res
     match func {
         "SpawnParticleEffect" => {
             require_arity(func, count, 11)?;
-            let a = vm.eval_all_args(index)?;
+            let a = vm.eval_args(index, 11)?;
             if !vm.host_accepts(HostGate::Particle) || !resource_loaded(&vm.particle_effects, a[0])
             {
                 return Ok(0.0);
@@ -99,7 +99,7 @@ pub(super) fn eval_particle(vm: &mut RefVm<'_>, index: usize, func: &str) -> Res
         }
         "MoveParticleEffect" => {
             require_arity(func, count, 9)?;
-            let a = vm.eval_all_args(index)?;
+            let a = vm.eval_args(index, 9)?;
             let moved = RefEffect::ParticleMove {
                 instance_id: a[0],
                 corners: corners_from(&a[1..9]),
@@ -183,23 +183,16 @@ mod tests {
 
     #[test]
     fn ref_looped_and_particle_calls_reject_wrong_arity_before_operands() {
-        // Each wrong-arity call (one count below and one above the contract) has
-        // a DebugLog first operand that must not run.
-        let cases: [(&str, usize); 14] = [
+        // Each call one operand short has a DebugLog first operand that must not
+        // run. Surplus operands are not an error.
+        let cases: [(&str, usize); 7] = [
             ("PlayLooped", 0),
-            ("PlayLooped", 2),
             ("PlayLoopedScheduled", 1),
-            ("PlayLoopedScheduled", 3),
             ("StopLooped", 0),
-            ("StopLooped", 2),
             ("StopLoopedScheduled", 1),
-            ("StopLoopedScheduled", 3),
             ("SpawnParticleEffect", 10),
-            ("SpawnParticleEffect", 12),
             ("MoveParticleEffect", 8),
-            ("MoveParticleEffect", 10),
             ("DestroyParticleEffect", 0),
-            ("DestroyParticleEffect", 2),
         ];
         for (func, args) in cases {
             let mut g = Graph::new();

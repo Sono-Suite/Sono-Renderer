@@ -106,7 +106,7 @@ fn stream_next_key(entries: &[(f64, f64)], key: f64) -> f64 {
 pub(super) fn eval_stream(vm: &mut RefVm<'_>, index: usize, func: &str) -> Result<f64, String> {
     let count = vm.nodes[index].args.len();
     require_arity(func, count, 2)?;
-    let args = vm.eval_all_args(index)?;
+    let args = vm.eval_args(index, 2)?;
     // 1.1.5 looks the id up by exact Single value; an id with no table is not an error.
     let key = args[1];
     let entries = vm
