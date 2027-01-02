@@ -210,7 +210,7 @@ fn reference(
     vm.archetype_count = Some(4);
     vm.bpm_changes = BPM.to_vec();
     vm.timescale_changes = SCALE_BEATS.to_vec();
-    vm.host_streams.insert(1, STREAM.to_vec());
+    vm.add_stream(1.0, STREAM.to_vec());
     let result = vm.execute(entry).map(bits).map_err(|e| e.to_string());
     let memory = vm
         .memory

@@ -34,8 +34,36 @@ pub(super) fn approximate_operation_warning(name: &str) -> Option<(&'static str,
 }
 
 /// Index of the last key at or before `key`; none for a NaN query.
+/// The key of a stream table. Ids match by exact binary32 value, with -0 equal
+/// to 0: a whole number is `(id, 0)`, and anything else is its bit pattern
+/// tagged with 1.
+pub(crate) fn stream_table_key(id: f64) -> (i64, i64) {
+    let id = id as f32;
+    if id.fract() == 0.0 && id.abs() < i64::MAX as f32 {
+        (id as i64, 0)
+    } else {
+        (i64::from(id.to_bits()), 1)
+    }
+}
+
+/// The halving search behind every stream query: the first position where
+/// `below` stops holding. A host may give keys that are not sorted, so the probe
+/// order is part of the behaviour.
+pub(super) fn stream_search(events: &[(f64, f64)], below: impl Fn(f64) -> bool) -> usize {
+    let (mut low, mut high) = (0, events.len());
+    while low < high {
+        let middle = (low + high) / 2;
+        if below(events[middle].0) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    low
+}
+
 pub(super) fn last_key_at_or_before(events: &[(f64, f64)], key: f64) -> Option<usize> {
-    events.iter().rposition(|&(k, _)| k <= key)
+    stream_search(events, |k| k <= key).checked_sub(1)
 }
 
 /// Linear interpolation in binary32; before the first key (or NaN) the first value.

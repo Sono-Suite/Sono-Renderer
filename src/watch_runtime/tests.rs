@@ -3,6 +3,7 @@ use super::*;
 #[cfg(test)]
 mod ui_configuration_tests {
     use super::*;
+    use crate::runtime::stream_table_key;
 
     #[test]
     fn callback_order_uses_single_precision_float_ordering_and_entity_id_ties() {
@@ -472,7 +473,32 @@ mod ui_configuration_tests {
         }));
         let streams = WatchReplayStreams::from_gzip_json(&replay).unwrap();
         assert_eq!(streams.len(), 1);
-        assert_eq!(streams.streams[&7], vec![(1.0, 10.0), (3.0, 30.0)]);
+        assert_eq!(
+            streams.streams[&stream_table_key(7.0)],
+            vec![(1.0, 10.0), (3.0, 30.0)]
+        );
+    }
+
+    #[test]
+    fn replay_stream_decoder_keeps_order_and_replaces_repeated_ids() {
+        let replay = replay_gzip(&serde_json::json!({
+            "streams":[
+                {"id":2.5,"keys":[9],"values":[9]},
+                {"id":2.5,"keys":[5,-3,1,-10],"values":[1,1,1,1]},
+                {"id":-0.0,"keys":[16777216,1],"values":[0,0]}
+            ]
+        }));
+        let streams = WatchReplayStreams::from_gzip_json(&replay).unwrap();
+        assert_eq!(streams.len(), 2);
+        assert_eq!(
+            streams.streams[&stream_table_key(2.5)],
+            vec![(5.0, 1.0), (2.0, 2.0), (3.0, 3.0), (-7.0, 4.0)]
+        );
+        // 16777216 + 1 rounds back down in binary32.
+        assert_eq!(
+            streams.streams[&stream_table_key(0.0)],
+            vec![(16_777_216.0, 0.0), (16_777_216.0, 0.0)]
+        );
     }
 
     #[test]
@@ -482,11 +508,6 @@ mod ui_configuration_tests {
 
         for json in [
             serde_json::json!({"streams":[{"id":1,"keys":[1,2],"values":[10]}]}),
-            serde_json::json!({"streams":[
-                {"id":1,"keys":[1],"values":[2]},
-                {"id":1,"keys":[1],"values":[3]}
-            ]}),
-            serde_json::json!({"streams":[{"id":1,"keys":[2,-3],"values":[10,20]}]}),
             serde_json::json!({"streams":[{"id":1,"keys":[1,1],"values":[1e308,1e308]}]}),
         ] {
             assert!(WatchReplayStreams::from_gzip_json(&replay_gzip(&json)).is_err());

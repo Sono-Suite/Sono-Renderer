@@ -135,6 +135,7 @@ pub(crate) use easing::{ease_curve, ease_instruction};
 
 #[path = "runtime/timing.rs"]
 mod timing;
+pub(crate) use helpers::stream_table_key;
 pub(crate) use timing::{build_bpm_map, validate_standard_timing_entity_data};
 
 #[cfg(any(target_arch = "wasm32", not(feature = "browser-core")))]
@@ -150,7 +151,7 @@ pub(crate) use native_jit::NativeProgram;
 mod helpers;
 use helpers::{
     approximate_operation_warning, last_key_at_or_before, memory_origin_key, random_integer_bound,
-    resource_id, spawn_archetype, stream_value, trace_value, truth,
+    resource_id, spawn_archetype, stream_search, stream_value, trace_value, truth,
 };
 
 /// The `block=… index=…` wording of memory events; the loop report parses it.
@@ -1692,27 +1693,22 @@ impl<'a> WatchVm<'a> {
                 if count != 2 {
                     bail!("{name} requires exactly two arguments, got {count}");
                 }
-                let stream = self.arg(index, 0)? as f32;
+                let stream = stream_table_key(self.arg(index, 0)?);
                 let time = self.arg(index, 1)?;
                 let streams = self
                     .context
                     .streams
                     .read()
                     .map_err(|_| anyhow::anyhow!("Watch stream state lock was poisoned"))?;
-                let key = (stream.fract() == 0.0)
-                    .then(|| streams.get(&(stream as i64, 0)))
-                    .flatten();
-                let events = key.map(Vec::as_slice).unwrap_or(&[]);
+                let events = streams.get(&stream).map(Vec::as_slice).unwrap_or(&[]);
                 match name {
                     "StreamHas" => Ok(truth(
                         last_key_at_or_before(events, time).is_some_and(|i| events[i].0 == time),
                     )),
                     "StreamGetValue" => Ok(stream_value(events, time)),
-                    "StreamGetPreviousKey" => Ok(events
-                        .iter()
-                        .rev()
-                        .find(|(t, _)| *t < time)
-                        .map_or(time, |(t, _)| *t)),
+                    "StreamGetPreviousKey" => Ok(stream_search(events, |t| t < time)
+                        .checked_sub(1)
+                        .map_or(time, |i| events[i].0)),
                     // The key after the last one at or before `time`, so a NaN
                     // query gives the first key.
                     _ => Ok(events

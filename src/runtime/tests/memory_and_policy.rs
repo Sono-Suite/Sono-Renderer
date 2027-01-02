@@ -874,11 +874,10 @@ mod approximate_watch_operation_tests {
         let previous_exact_last = call(&mut nodes, "StreamGetPreviousKey", &[7.0, 3.0]);
 
         let mut vm = WatchVm::new(&nodes);
-        vm.context
-            .streams
-            .write()
-            .unwrap()
-            .insert((7, 0), vec![(1.0, 10.0), (2.0, 20.0), (3.0, 30.0)]);
+        vm.context.streams.write().unwrap().insert(
+            crate::runtime::stream_table_key(7.0),
+            vec![(1.0, 10.0), (2.0, 20.0), (3.0, 30.0)],
+        );
         assert_eq!(vm.execute(has_exact).unwrap(), 1.0);
         assert_eq!(vm.execute(has_missing).unwrap(), 0.0);
         assert_eq!(vm.execute(value_before).unwrap(), 10.0);
@@ -939,6 +938,28 @@ mod approximate_watch_operation_tests {
         }
     }
 
+    // Table and results as in the Testing VM (tests/reference_vm/streams_loops.rs).
+    #[test]
+    fn stream_queries_search_unsorted_keys_and_take_any_binary32_id() {
+        let mut nodes = Vec::new();
+        let next = call(&mut nodes, "StreamGetNextKey", &[2.5, -7.0]);
+        let value = call(&mut nodes, "StreamGetValue", &[2.5, -7.0]);
+        let has = call(&mut nodes, "StreamHas", &[2.5, -7.0]);
+        let previous = call(&mut nodes, "StreamGetPreviousKey", &[2.5, 2.0]);
+        let other_id = call(&mut nodes, "StreamHas", &[2.0, 5.0]);
+
+        let mut vm = WatchVm::new(&nodes);
+        vm.context.streams.write().unwrap().insert(
+            crate::runtime::stream_table_key(2.5),
+            vec![(5.0, 1.0), (2.0, 2.0), (3.0, 3.0), (-7.0, 4.0)],
+        );
+        assert_eq!(vm.execute(next).unwrap(), 5.0);
+        assert_eq!(vm.execute(value).unwrap(), 1.0);
+        assert_eq!(vm.execute(has).unwrap(), 0.0);
+        assert_eq!(vm.execute(previous).unwrap(), 2.0);
+        assert_eq!(vm.execute(other_id).unwrap(), 0.0);
+    }
+
     #[test]
     fn stream_get_value_returns_stored_values_for_exact_keys_and_endpoints() {
         let mut nodes = Vec::new();
@@ -947,11 +968,10 @@ mod approximate_watch_operation_tests {
         let at_last = call(&mut nodes, "StreamGetValue", &[7.0, 3.0]);
 
         let mut vm = WatchVm::new(&nodes);
-        vm.context
-            .streams
-            .write()
-            .unwrap()
-            .insert((7, 0), vec![(1.0, 10.0), (2.0, 20.0), (3.0, 30.0)]);
+        vm.context.streams.write().unwrap().insert(
+            crate::runtime::stream_table_key(7.0),
+            vec![(1.0, 10.0), (2.0, 20.0), (3.0, 30.0)],
+        );
         assert_eq!(vm.execute(at_first).unwrap(), 10.0);
         assert_eq!(vm.execute(at_exact_middle).unwrap(), 20.0);
         assert_eq!(vm.execute(at_last).unwrap(), 30.0);
