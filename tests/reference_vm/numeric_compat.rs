@@ -121,13 +121,12 @@ fn stream_queries_with_nan_duplicate_keys_and_single_precision() {
     let duplicate = g.call("StreamGetValue", &[id, two]);
     let between = g.call("StreamGetValue", &[id, one]);
     let mut vm = RefVm::new(&g.nodes);
-    vm.host_streams
-        .insert(1, vec![(0.0, 0.0), (2.0, 10.0), (2.0, 20.0), (3.0, 99.0)]);
+    vm.add_stream(1.0, vec![(0.0, 0.0), (2.0, 10.0), (2.0, 20.0), (3.0, 99.0)]);
     assert_eq!(vm.execute(value_nan), Ok(0.0));
     assert_eq!(vm.execute(next_nan), Ok(0.0));
     assert_eq!(vm.execute(duplicate), Ok(20.0));
     assert_eq!(vm.execute(between), Ok(5.0));
-    vm.host_streams.insert(1, vec![(0.0, 0.0), (3.0, 1.0)]);
+    vm.add_stream(1.0, vec![(0.0, 0.0), (3.0, 1.0)]);
     assert_eq!(vm.execute(between), Ok(f64::from(1.0_f32 / 3.0)));
     vm.bpm_changes = vec![(0.0, 90.0)];
     let mut g = Graph::new();
@@ -196,7 +195,7 @@ fn resource_and_stream_ids_match_by_exact_value() {
     for id in [1.5, NAN, INF] {
         let (nodes, entry) = single("StreamGetValue", &[id, 0.0]);
         let mut vm = RefVm::new(&nodes);
-        vm.host_streams.insert(1, vec![(0.0, 5.0)]);
+        vm.add_stream(1.0, vec![(0.0, 5.0)]);
         assert_eq!(vm.execute(entry), Ok(0.0), "id {id}");
     }
 }

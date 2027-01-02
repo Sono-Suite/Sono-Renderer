@@ -453,8 +453,7 @@ fn stream_get_previous_key_follows_documented_return_rule() {
     let prev2 = g.call("StreamGetPreviousKey", &[id, k2]);
 
     let mut vm = RefVm::new(&g.nodes);
-    vm.host_streams
-        .insert(7, vec![(2.0, 10.0), (5.0, 20.0), (8.0, 30.0)]);
+    vm.add_stream(7.0, vec![(2.0, 10.0), (5.0, 20.0), (8.0, 30.0)]);
     assert_eq!(vm.execute(prev4).unwrap(), 2.0, "previous key of 4 is 2");
     assert_eq!(vm.execute(prev9).unwrap(), 8.0, "previous key of 9 is 8");
     assert_eq!(

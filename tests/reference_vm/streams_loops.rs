@@ -24,14 +24,47 @@
 //! through `RefVm::host_streams`. Linear interpolation between keys is the
 //! standard reading of "interpolated"; the pinned pages do not give a formula.
 //!
-//! Non-integer stream ids are not established and stay errors. Production comparisons in
+//! Checked on 1.1.5: ids match by exact Single value
+//! (fractions included), and keys are searched as given, sorted or not. Production comparisons in
 //! this file are consistency checks only; WatchVm output is never the expected value.
 
 use super::*;
 
+/// The table key of a stream id: its exact Single value, with -0 equal to 0.
+fn stream_id(id: f64) -> u32 {
+    let id = id as f32;
+    if id == 0.0 {
+        0
+    } else {
+        id.to_bits()
+    }
+}
+
+impl RefVm<'_> {
+    /// Adds a host stream table. A later table with the same id replaces the earlier one.
+    pub(crate) fn add_stream(&mut self, id: f64, entries: Vec<(f64, f64)>) {
+        self.host_streams.insert(stream_id(id), entries);
+    }
+}
+
+/// The halving search every query uses: the first position where `below` stops holding.
+/// The probe order matters, because a host may give keys that are not sorted.
+fn search(entries: &[(f64, f64)], below: impl Fn(f64) -> bool) -> usize {
+    let (mut low, mut high) = (0, entries.len());
+    while low < high {
+        let middle = (low + high) / 2;
+        if below(entries[middle].0) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    low
+}
+
 /// Index of the last key at or before `key`; none for a NaN query.
 fn last_at_or_before(entries: &[(f64, f64)], key: f64) -> Option<usize> {
-    entries.iter().rposition(|&(k, _)| k <= key)
+    search(entries, |k| k <= key).checked_sub(1)
 }
 
 fn stream_has(entries: &[(f64, f64)], key: f64) -> bool {
@@ -58,16 +91,14 @@ fn stream_get_value(entries: &[(f64, f64)], key: f64) -> f64 {
 }
 
 fn stream_previous_key(entries: &[(f64, f64)], key: f64) -> f64 {
-    entries
-        .iter()
-        .rev()
-        .find(|&&(k, _)| k < key)
-        .map_or(key, |&(k, _)| k)
+    search(entries, |k| k < key)
+        .checked_sub(1)
+        .map_or(key, |i| entries[i].0)
 }
 
 /// The key after the last one at or before `key`, so a NaN query gives the first key.
 fn stream_next_key(entries: &[(f64, f64)], key: f64) -> f64 {
-    let next = last_at_or_before(entries, key).map_or(0, |i| i + 1);
+    let next = search(entries, |k| k <= key);
     entries.get(next).map_or(key, |&(k, _)| k)
 }
 
@@ -76,13 +107,11 @@ pub(super) fn eval_stream(vm: &mut RefVm<'_>, index: usize, func: &str) -> Resul
     let count = vm.nodes[index].args.len();
     require_arity(func, count, 2)?;
     let args = vm.eval_all_args(index)?;
-    // 1.1.5 looks the id up by exact Single value: a fractional or non-finite id names no
-    // stream, without an error.
-    let id = f64::from(args[0] as f32);
+    // 1.1.5 looks the id up by exact Single value; an id with no table is not an error.
     let key = args[1];
-    let entries = Some(id)
-        .filter(|id| id.fract() == 0.0)
-        .and_then(|id| vm.host_streams.get(&(id as i64)))
+    let entries = vm
+        .host_streams
+        .get(&stream_id(args[0]))
         .cloned()
         .unwrap_or_default();
     match func {
@@ -129,7 +158,24 @@ mod tests {
     const KEYS: [(f64, f64); 4] = [(1.0, 10.0), (2.0, 20.0), (4.0, 0.0), (8.0, -8.0)];
 
     fn with_stream(vm: &mut RefVm<'_>) {
-        vm.host_streams.insert(7, KEYS.to_vec());
+        vm.add_stream(7.0, KEYS.to_vec());
+    }
+
+    #[test]
+    fn ref_stream_searches_unsorted_keys_and_takes_any_single_id() {
+        let run = |func: &str, id: f64, key: f64| {
+            let mut g = Graph::new();
+            let args = [g.val(id), g.val(key)];
+            let entry = g.call(func, &args);
+            let mut vm = RefVm::new(&g.nodes);
+            vm.add_stream(2.5, vec![(5.0, 1.0), (2.0, 2.0), (3.0, 3.0), (-7.0, 4.0)]);
+            vm.execute(entry)
+        };
+        assert_eq!(run("StreamGetNextKey", 2.5, -7.0), Ok(5.0));
+        assert_eq!(run("StreamGetValue", 2.5, -7.0), Ok(1.0));
+        assert_eq!(run("StreamHas", 2.5, -7.0), Ok(0.0));
+        assert_eq!(run("StreamGetPreviousKey", 2.5, 2.0), Ok(2.0));
+        assert_eq!(run("StreamHas", 2.0, 5.0), Ok(0.0));
     }
 
     /// RefVm result for `func(7, key)` with the fixture stream.

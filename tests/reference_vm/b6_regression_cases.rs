@@ -83,7 +83,7 @@ fn stream_query(func: &str, stream_id: f64, key: f64, stream: &[(f64, f64)]) -> 
     let entry = g.call(func, &[id, k]);
     let nodes = g.nodes;
     let mut vm = RefVm::new(&nodes);
-    vm.host_streams.insert(7, stream.to_vec());
+    vm.add_stream(7.0, stream.to_vec());
     vm.execute(entry).expect("RefVm must run")
 }
 

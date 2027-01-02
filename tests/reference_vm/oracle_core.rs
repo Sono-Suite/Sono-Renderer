@@ -260,8 +260,9 @@ pub(crate) struct RefVm<'a> {
     pub(crate) bpm_changes: Vec<(f64, f64)>,
     /// Host-provided time-scale changes as (beat, scale), sorted by beat.
     pub(crate) timescale_changes: Vec<(f64, f64)>,
-    /// Host-provided stream tables: id -> sorted (key, value) pairs.
-    pub(crate) host_streams: BTreeMap<i64, Vec<(f64, f64)>>,
+    /// Host-provided stream tables: Single id (see `streams_loops::stream_id`) ->
+    /// (key, value) pairs in the order the host gave them.
+    pub(crate) host_streams: BTreeMap<u32, Vec<(f64, f64)>>,
 }
 
 impl<'a> RefVm<'a> {
