@@ -156,6 +156,21 @@ fn is_pure(func: &str) -> bool {
     func.starts_with("Ease") || PURE.contains(&func)
 }
 
+/// How many operands 1.1.5 compiles for a pure function; surplus ones are dropped.
+/// Variadic functions compile all of them.
+fn compiled_operands(func: &str) -> usize {
+    match func {
+        "Add" | "Subtract" | "Multiply" | "Divide" | "Mod" | "Rem" | "Power" | "And" | "Or"
+        | "Execute" | "Execute0" => usize::MAX,
+        "Arctan2" | "Equal" | "Greater" | "GreaterOr" | "Less" | "LessOr" | "NotEqual" | "Max"
+        | "Min" => 2,
+        "Clamp" | "If" | "Lerp" | "LerpClamped" | "Unlerp" | "UnlerpClamped" => 3,
+        "JudgeSimple" | "Remap" | "RemapClamped" => 5,
+        "Judge" => 8,
+        _ => 1,
+    }
+}
+
 /// Longest `Copy` the Testing VM executes into a block with no fixed size.
 const MAX_COPY: i64 = 1 << 16;
 
@@ -1358,9 +1373,13 @@ impl<'a> RefVm<'a> {
         }
         let pure = node.func.as_deref().is_some_and(is_pure);
         pure && depth < self.max_depth
-            && node.args.iter().all(|arg| {
-                arg.as_u64()
-                    .is_some_and(|arg| self.is_constant(arg as usize, depth + 1))
-            })
+            && node
+                .args
+                .iter()
+                .take(compiled_operands(node.func.as_deref().unwrap_or_default()))
+                .all(|arg| {
+                    arg.as_u64()
+                        .is_some_and(|arg| self.is_constant(arg as usize, depth + 1))
+                })
     }
 }

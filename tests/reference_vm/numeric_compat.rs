@@ -224,3 +224,14 @@ fn constant_zeros_are_positive() {
     let value = RefVm::new(&g.nodes).execute(folded).unwrap();
     assert_f64_same_value(value, 0.0, "folded -0.0 * -0.5");
 }
+
+#[test]
+fn surplus_operands_do_not_stop_a_result_being_constant() {
+    let mut g = Graph::new();
+    let zero = g.val(0.0);
+    let slot = g.val(10000.0);
+    let surplus = g.call("Get", &[slot, zero]);
+    let negated = g.call("Negate", &[zero, surplus]);
+    let value = RefVm::new(&g.nodes).execute(negated).unwrap();
+    assert_f64_same_value(value, 0.0, "Negate of constant zero with a surplus operand");
+}
