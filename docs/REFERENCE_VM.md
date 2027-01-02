@@ -216,7 +216,8 @@ contending with another build's target directory, pass
   particle or sprite call with a constant id that is not loaded. A write or `Break` then
   returns its last operand. RefVm does the same.
 - **Constant reads:** a read or compound write whose constant address is not a block, or is
-  the engine ROM, is a constant, so a zero computed from it is positive.
+  the engine ROM, is a constant, so a zero computed from it is positive. Production's compiled backends
+  keep a bare ROM read unchanged, so a ROM cell holding -0.0 stays negative there.
 - **Switch shapes:** an unpaired operand is ignored and not run; `SwitchWithDefault` takes its
   last operand as the default.
 - **Not established:** results with too few operands (RefVm rejects them),

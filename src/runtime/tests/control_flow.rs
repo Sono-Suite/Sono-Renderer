@@ -120,13 +120,29 @@ mod watch_switch_function_tests {
     }
 
     #[test]
-    fn switch_functions_reject_missing_discriminants_and_malformed_pair_shapes() {
+    fn switch_functions_ignore_an_unpaired_operand() {
+        // Sonolus 1.1.5: the unpaired operand is neither matched nor run.
+        for (function, args, expected) in [
+            ("Switch", vec![0, 2], 0.0),
+            ("SwitchWithDefault", vec![0, 2, 1], 9.0),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 7.0}, {"value": 9.0}, {"func": "DebugLog", "args": [0]},
+                {"func": function, "args": args}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            assert_eq!(vm.execute(3).unwrap(), expected, "{function}");
+            assert!(vm.debug_events.is_empty(), "{function}");
+        }
+    }
+
+    #[test]
+    fn switch_functions_reject_missing_discriminants_and_defaults() {
         for (function, args) in [
             ("Switch", vec![]),
-            ("Switch", vec![0, 1]),
             ("SwitchWithDefault", vec![]),
             ("SwitchWithDefault", vec![0]),
-            ("SwitchWithDefault", vec![0, 1, 2]),
             ("SwitchInteger", vec![]),
             ("SwitchIntegerWithDefault", vec![]),
             ("SwitchIntegerWithDefault", vec![0]),

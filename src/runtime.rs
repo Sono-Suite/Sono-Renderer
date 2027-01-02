@@ -125,7 +125,7 @@ use memory::{DENSE_ENTITY_MEM_CAP, ENTITY_MEMORY_BLOCK};
 
 #[path = "runtime/constants.rs"]
 mod constants;
-pub use constants::normalize_constant_zeros;
+pub use constants::{normalize_constant_zeros, surplus_may_run};
 
 #[path = "runtime/compiled_graph.rs"]
 mod compiled_graph;
@@ -1547,7 +1547,57 @@ impl<'a> WatchVm<'a> {
         if self.collect_accounting {
             *self.function_counts.entry(name.to_owned()).or_default() += 1;
         }
-        let count = operand_count(name, self.nodes[index].args.len());
+        let given = self.nodes[index].args.len();
+        let count = operand_count(name, given);
+        if count == given {
+            return self.dispatch_function(index, name, count);
+        }
+        let value = self.dispatch_function(index, name, count)?;
+        Ok(self.run_surplus(index, name, count)?.unwrap_or(value))
+    }
+
+    /// Run the surplus operands of a call that constants show to do nothing.
+    /// A write or `Break` then returns its last operand.
+    fn run_surplus(&mut self, index: usize, name: &str, count: usize) -> Result<Option<f64>> {
+        if self.experimental_mode.uses_fp64_memory()
+            || !constants::surplus_may_run(self.nodes, index)
+        {
+            return Ok(None);
+        }
+        // The first operand is constant, so evaluating it again has no effect.
+        let first = self.arg(index, 0)?;
+        let loaded = |set: &BTreeSet<u32>| resource_id(first).is_some_and(|id| set.contains(&id));
+        let does_nothing = match name {
+            "Break" => first <= 0.0,
+            "Play" => true,
+            "PlayScheduled" | "PlayLoopedScheduled" => !loaded(&self.context.effect_clips),
+            "SpawnParticleEffect" => !loaded(&self.context.particle_effects),
+            "Set" | "SetShifted" => !watch_block(first).is_some_and(|block| {
+                watch_block_write_allowed(block, self.context.lifecycle_stage) != Some(false)
+            }),
+            "SetPointed" => {
+                let constant_index = self.nodes[index].args[1]
+                    .as_u64()
+                    .is_some_and(|arg| constants::is_constant_expression(self.nodes, arg as usize));
+                watch_block(first).is_none() && constant_index
+            }
+            _ => !loaded(&self.context.skin_sprites),
+        };
+        if !does_nothing {
+            return Ok(None);
+        }
+        let mut last = 0.0;
+        for operand in count..self.nodes[index].args.len() {
+            last = self.arg(index, operand)?;
+            if self.break_signal.is_some() {
+                break;
+            }
+        }
+        let returns_last = matches!(name, "Break" | "Set" | "SetShifted" | "SetPointed");
+        Ok(returns_last.then_some(last))
+    }
+
+    fn dispatch_function(&mut self, index: usize, name: &str, count: usize) -> Result<f64> {
         let unary = |this: &mut Self| -> Result<f64> { this.arg(index, 0) };
         let fixed_unary = |this: &mut Self| -> Result<f64> {
             if count != 1 {
@@ -1894,9 +1944,6 @@ impl<'a> WatchVm<'a> {
                 if count < 2 {
                     bail!("SwitchWithDefault requires a discriminant and default branch");
                 }
-                if count % 2 != 0 {
-                    bail!("SwitchWithDefault requires test/consequent pairs and a default");
-                }
                 let pair_count = (count - 2) / 2;
                 for pair in 0..pair_count {
                     let test = self.arg(index, 1 + pair * 2)?;
@@ -1930,8 +1977,9 @@ impl<'a> WatchVm<'a> {
                 }
             }
             "Switch" => {
-                if count == 0 || count % 2 == 0 {
-                    bail!("Switch requires a discriminant and test/consequent pairs");
+                // An unpaired last operand is ignored.
+                if count == 0 {
+                    bail!("Switch requires a discriminant");
                 }
                 let discriminant = self.arg(index, 0)?;
                 for pair in 0..(count - 1) / 2 {
@@ -3335,8 +3383,8 @@ impl<'a> WatchVm<'a> {
                 }
             }
             WatchOp::SwitchWithDefault => {
-                if count < 2 || count % 2 != 0 {
-                    bail!("SwitchWithDefault requires a discriminant, test/consequent pairs, and default");
+                if count < 2 {
+                    bail!("SwitchWithDefault requires a discriminant and default branch");
                 }
                 let discriminant = self.eval_compiled_arg(graph, args[0], refs)?;
                 for pair in 0..(count - 2) / 2 {
@@ -3347,8 +3395,8 @@ impl<'a> WatchVm<'a> {
                 self.eval_compiled_arg(graph, args[count - 1], refs)
             }
             WatchOp::Switch => {
-                if count == 0 || count % 2 == 0 {
-                    bail!("Switch requires a discriminant and test/consequent pairs");
+                if count == 0 {
+                    bail!("Switch requires a discriminant");
                 }
                 let discriminant = self.eval_compiled_arg(graph, args[0], refs)?;
                 for pair in 0..(count - 1) / 2 {

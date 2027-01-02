@@ -3124,6 +3124,7 @@ fn watch_vm_spawn_particle_effect_rejects_too_few_and_ignores_surplus_and_invali
         let nodes: Vec<renderer::watch::EngineNode> =
             serde_json::from_value(serde_json::json!(raw)).unwrap();
         let mut vm = renderer::runtime::WatchVm::new(&nodes);
+        vm.context.particle_effects.insert(1);
         let result = vm.execute(12).unwrap();
         let no_instances = vm
             .context
@@ -3142,6 +3143,18 @@ fn watch_vm_spawn_particle_effect_rejects_too_few_and_ignores_surplus_and_invali
     );
     assert_eq!(exact.2, 0);
     assert_eq!(run((0..12).collect()).2, 0, "surplus DebugLog must not run");
+
+    // With a constant id that is not loaded the call does nothing, and 1.1.5 then
+    // runs every operand.
+    let mut raw: Vec<serde_json::Value> =
+        (0..11).map(|_| serde_json::json!({"value": 1.0})).collect();
+    raw.push(serde_json::json!({"func":"DebugLog","args":[0]}));
+    raw.push(serde_json::json!({"func":"SpawnParticleEffect","args":(0..12).collect::<Vec<_>>()}));
+    let nodes: Vec<renderer::watch::EngineNode> =
+        serde_json::from_value(serde_json::json!(raw)).unwrap();
+    let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    assert_eq!(vm.execute(12).unwrap(), 0.0);
+    assert_eq!(vm.debug_events.len(), 1);
 
     // Sonolus 1.1.5: an effect id that is not an exact integer names no effect, so the
     // spawn returns 0 without an error and creates no instance.

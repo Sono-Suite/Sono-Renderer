@@ -9685,12 +9685,19 @@
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
+        2,
         3,
+        4,
         5,
+        6,
         7,
+        8,
         9,
+        10,
         11,
-        13
+        12,
+        13,
+        14
       ],
       "sono_gcc_source_refs": [
         "web/crates/renderer-core/src/watch_wasm_jit.rs"
@@ -9999,11 +10006,17 @@
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         2,
+        3,
         4,
+        5,
         6,
+        7,
         8,
+        9,
         10,
+        11,
         12,
+        13,
         14
       ],
       "sono_gcc_source_refs": [

@@ -415,7 +415,8 @@ fn without_surplus_operands(nodes: &[EngineNode]) -> std::borrow::Cow<'_, [Engin
             continue;
         };
         let count = crate::runtime::operand_count(func, node.args.len());
-        if count < node.args.len() {
+        // A call whose surplus operands may run stays whole, and is not compiled.
+        if count < node.args.len() && !crate::runtime::surplus_may_run(nodes, index) {
             trimmed.to_mut()[index].args.truncate(count);
         }
     }
@@ -625,8 +626,8 @@ fn compiled_arity(func: &str, count: usize) -> bool {
         | "SetPowerShifted" => count == 5,
         "Add" | "Subtract" | "Multiply" | "Divide" | "Power" | "Mod" | "Rem" | "And" | "Or"
         | "SwitchInteger" => count >= 1,
-        "Switch" => count % 2 == 1,
-        "SwitchWithDefault" => count >= 2 && count % 2 == 0,
+        "Switch" => count >= 1,
+        "SwitchWithDefault" => count >= 2,
         "SwitchIntegerWithDefault" => count >= 2,
         "Draw" => count >= 11,
         _ => true,
@@ -823,7 +824,9 @@ impl<'a> FuncCompiler<'a> {
             .as_deref()
             .ok_or_else(|| "MissingFunc".to_owned())?;
 
-        if !compiled_arity(func, node.args.len()) {
+        if !compiled_arity(func, node.args.len())
+            || crate::runtime::surplus_may_run(self.nodes, node_idx)
+        {
             return self.emit_host(node_idx, node, func);
         }
 

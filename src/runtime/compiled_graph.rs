@@ -260,7 +260,12 @@ impl CompiledWatchGraph {
                 });
                 continue;
             };
-            let op = watch_op_from_name(func);
+            // The interpreter runs a call whose surplus operands may run.
+            let op = if super::surplus_may_run(raw_nodes, nodes.len()) {
+                WatchOp::Generic
+            } else {
+                watch_op_from_name(func)
+            };
             if op == WatchOp::Generic {
                 nodes.push(CompiledNode {
                     op: WatchOp::Generic,
