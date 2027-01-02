@@ -116,8 +116,8 @@ corrected to name `v3` as the default.
 ## v1.3.3 published and verified (2026-12-30)
 
 Tag `v1.3.3` at `a842b8e7` (release run 52843138081): browser watermark parity
-(NF-11), a custom-only watermark mode (NF-12), v1 and v3 generated backgrounds with
-v3 as the default, loading indicators, desktop file loading off the UI thread, the
+(NF-12), a custom-only watermark mode (NF-07), v1 and v3 generated backgrounds
+(NF-11) with v3 as the default, loading indicators, desktop file loading off the UI thread, the
 slider and narrow-screen layout fixes, and identical generated v1 background bytes
 on Windows and Linux. Windows and Linux certification passed 10/10 each (reports
 in the ignored `artifacts/certification-v1.3.3/`); the first Linux run, of
